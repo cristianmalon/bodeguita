@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Check, Plus, Search, ShoppingCart, Trash2, Zap } from "lucide-react";
 import { MensajeError, MensajeExito } from "@/components/mensajes";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -37,6 +38,7 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
   const [error, setError] = useState<string | null>(null);
   const [exito, setExito] = useState<string | null>(null);
   const [cobrando, iniciarCobro] = useTransition();
+  const router = useRouter();
   const enviando = useRef(false);
   const ultimaCotizacion = useRef(0);
 
@@ -114,6 +116,7 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
           setMetodo("");
           setClave(nuevaClave());
           await buscar(busqueda);
+          router.refresh(); // recalcula en el servidor los frecuentes y su stock
         } else {
           // El carrito y la clave se conservan para reintentar (por ejemplo, tras un ajuste de stock).
           setError(respuesta.error);
@@ -177,13 +180,16 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
                   type="button"
                   variant="outline"
                   onClick={() => agregar(producto)}
-                  aria-label={`Frecuente: ${producto.nombre}`}
                   className="h-auto min-h-14 flex-col items-start justify-center gap-0.5 py-2 text-left whitespace-normal"
                 >
-                  <span className="line-clamp-2 font-medium">{producto.nombre}</span>
+                  {/* El nombre accesible incluye todo el texto visible: "Frecuente: <nombre> <precio> · Stock: N". */}
+                  <span className="line-clamp-2 font-medium">
+                    <span className="sr-only">Frecuente: </span>
+                    {producto.nombre}
+                  </span>
                   <span className="text-xs font-normal text-muted-foreground">
                     {formatearSoles(producto.precioCentimos)}
-                    {sufijoPrecio(producto.unidad)}
+                    {sufijoPrecio(producto.unidad)} · Stock: {formatearCantidad(producto.stockMilesimas, producto.unidad)}
                   </span>
                 </Button>
               ))}
@@ -267,7 +273,7 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
             </ul>
           )}
 
-          {errorCotizacion && <p className="text-sm text-destructive">{errorCotizacion}</p>}
+          {errorCotizacion && <MensajeError>{errorCotizacion}</MensajeError>}
 
           <div className="flex items-center justify-between border-t pt-3 text-xl font-bold">
             <span>Total</span>
