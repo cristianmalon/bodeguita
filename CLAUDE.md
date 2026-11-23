@@ -50,7 +50,7 @@ Las rutas están en `src/app/`: `login/` y el grupo `(app)/`, que contiene caja,
 
 - Los componentes de shadcn/ui (plantilla base-nova, sobre `@base-ui/react`) están en `src/components/ui`, con tamaños ajustados a 44 px como mínimo. `Badge` necesita `"use client"` porque usa un hook de Base UI; sin esa directiva, en producción las páginas de servidor fallan con `a[d] is not a function`.
 - Los colores salen solo de los tokens de `globals.css` (`primary` = verde de marca, `warning*`, `success*`, `destructive`…). No uses colores sueltos de Tailwind.
-- Las E2E dependen de los nombres accesibles y de los `data-testid`: "Agregar X", "Quitar X", "Cantidad de X", "Cobrar", `linea-carrito`, `total`, `fila-producto`, `stock-actual`, `movimiento`… Si los cambias, actualiza las pruebas. Los accesos rápidos de frecuentes empiezan con el texto oculto "Frecuente:" para no chocar con "Agregar X"; no hay E2E que los cubra (solo la prueba unitaria de la consulta).
+- Las E2E dependen de los nombres accesibles y de los `data-testid`: "Agregar X", "Quitar X", "Cantidad de X", "Cobrar", `linea-carrito`, `total`, `fila-producto`, `stock-actual`, `movimiento`… Si los cambias, actualiza las pruebas. Los accesos rápidos de frecuentes empiezan con el texto oculto "Frecuente:" para no chocar con "Agregar X"; `tests/e2e/caja-frecuentes-pago.spec.ts` los usa (además de la prueba unitaria de la consulta), junto con los radios del método de pago por su nombre ("Efectivo", "Yape", "Plin", "Tarjeta") y el grupo "Método de pago".
 
 ### Pruebas
 
