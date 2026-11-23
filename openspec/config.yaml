@@ -7,7 +7,7 @@ context: |
   Roles: dueño (administra productos, ajusta stock con motivo, ve el resumen y la ganancia) y vendedor (vende; no ve costos ni ganancias ni cambia precios).
   Reglas de negocio: no se vende más que el stock (conflicto con el mensaje "No hay stock suficiente de X: quedan N"); un doble clic en Cobrar registra una sola venta; el total lo calcula el servidor y el precio se guarda al momento de la venta.
   Reglas del proyecto: nunca escribir claves, tokens ni datos reales en archivos ni en la salida; solo datos inventados; toda regla de acceso se valida en el servidor con la sesión, nunca con datos que envía el cliente; no modificar .gitignore ni .env.example sin avisar.
-  Fuera de alcance del MVP 1: fiado, compras y proveedores, cierre de caja, asistente de IA, código de barras, boletas electrónicas, varias tiendas y despliegue.
+  Fuera de alcance del MVP 1: fiado, compras y proveedores, cierre de caja, asistente de IA, boletas electrónicas, varias tiendas y despliegue.
 
 rules:
   proposal:
