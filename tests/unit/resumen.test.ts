@@ -18,18 +18,46 @@ describe("resumen del día", () => {
     const cinco = productoPrueba(db, dueno, { nombre: "Cinco Inventado", precio: "5,50", stockInicial: "50" });
     const cuatro = productoPrueba(db, dueno, { nombre: "Cuatro Inventado", precio: "4,50", stockInicial: "50" });
     cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "efectivo", lineas: [{ productoId: diez, cantidad: "1" }] }, enLima(9));
-    cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "yape", lineas: [{ productoId: cinco, cantidad: "1" }] }, enLima(12));
+    cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "billetera", lineas: [{ productoId: cinco, cantidad: "1" }] }, enLima(12));
     cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "efectivo", lineas: [{ productoId: cuatro, cantidad: "1" }] }, enLima(21, 30));
 
+    // Escenario "Día con ventas": Efectivo S/ 14,50 (2), Yape / Plin S/ 5,50 (1) y Tarjeta S/ 0,00 (0).
     const resumen = resumenDelDia(db, vendedor, DIA);
     expect(resumen.totalCentimos).toBe(2000);
     expect(resumen.numeroVentas).toBe(3);
     expect(resumen.porMetodo).toEqual([
       { metodo: "efectivo", totalCentimos: 1450, ventas: 2 },
-      { metodo: "yape", totalCentimos: 550, ventas: 1 },
-      { metodo: "plin", totalCentimos: 0, ventas: 0 },
+      { metodo: "billetera", totalCentimos: 550, ventas: 1 },
       { metodo: "tarjeta", totalCentimos: 0, ventas: 0 },
     ]);
+  });
+
+  it("Ventas anteriores con Yape y Plin: se cuentan en 'Yape / Plin' tras migrar", async () => {
+    const { default: Database } = await import("better-sqlite3");
+    const { aplicarMigraciones } = await import("@/servidor/db/migraciones");
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bodeguita-resumen-"));
+    const db = new Database(path.join(dir, "r.db"));
+    try {
+      db.pragma("foreign_keys = ON");
+      aplicarMigraciones(db, { hasta: "001_inicial" });
+      db.exec(`
+        INSERT INTO usuarios (id, nombre, correo, hash_contrasena, rol, creado_en)
+          VALUES (1, 'Vendedor Prueba', 'v@prueba.test', 'x', 'vendedor', 'x');
+        INSERT INTO ventas (clave_cobro, huella_cobro, usuario_id, metodo_pago, total_centimos, creada_en) VALUES
+          ('clave-antigua-yape-01', 'h', 1, 'yape', 300, '${enLima(10).toISOString()}'),
+          ('clave-antigua-plin-02', 'h', 1, 'plin', 200, '${enLima(11).toISOString()}');
+      `);
+      aplicarMigraciones(db);
+      const vendedor = { id: 1, nombre: "Vendedor Prueba", correo: "v@prueba.test", rol: "vendedor" as const };
+      const { porMetodo } = resumenDelDia(db, vendedor, DIA);
+      expect(porMetodo.find((m) => m.metodo === "billetera")).toEqual({ metodo: "billetera", totalCentimos: 500, ventas: 2 });
+    } finally {
+      db.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("usa el día de Lima: la noche entra y la madrugada siguiente no", () => {

@@ -24,7 +24,7 @@ describe("productos frecuentes de la caja", () => {
     const b = productoPrueba(db, dueno, { nombre: "B Inventado", stockInicial: "50" });
     const c = productoPrueba(db, dueno, { nombre: "C Inventado", stockInicial: "50" });
     const vender = (id: number, cuando: Date) =>
-      cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "yape", lineas: [{ productoId: id, cantidad: "1" }] }, cuando);
+      cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "billetera", lineas: [{ productoId: id, cantidad: "1" }] }, cuando);
     // Inicio de la ventana: 17/11 00:00 Lima = 17/11 05:00 UTC.
     vender(b, new Date("2026-11-17T05:00:00.000Z"));
     vender(b, new Date("2026-11-20T15:00:00.000Z"));
@@ -49,7 +49,7 @@ describe("productos frecuentes de la caja", () => {
     const { dueno, vendedor } = crearUsuariosPrueba(db);
     for (let i = 0; i < 8; i++) {
       const id = productoPrueba(db, dueno, { nombre: `P${i} Inventado`, stockInicial: "5" });
-      cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "plin", lineas: [{ productoId: id, cantidad: "1" }] }, AHORA);
+      cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "billetera", lineas: [{ productoId: id, cantidad: "1" }] }, AHORA);
     }
     expect(productosFrecuentesParaCaja(db, dueno, { ahora: AHORA })).toHaveLength(6);
     expect(() => productosFrecuentesParaCaja(db, null as never)).toThrow("No tienes permiso para esta acción");

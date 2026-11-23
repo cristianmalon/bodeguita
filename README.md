@@ -2,8 +2,13 @@
 
 App web para una tienda de esquina: caja, productos e inventario, y resumen del día. Es el MVP 1 y corre solo en local con SQLite.
 
-- **Caja** (vendedor y dueño): buscar productos, armar el carrito (por unidad o por kg), elegir el método de pago y cobrar. El total lo calcula el servidor. El cobro registra la venta y descuenta el stock en una sola operación. Un doble clic registra una sola venta.
-- **Productos** (solo dueño): lista con el stock bajo resaltado, alta y edición, ajuste de stock con motivo e historial de movimientos (quién y cuándo).
+- **Caja** (vendedor y dueño):
+  - Busca productos por nombre o **escanea su código de barras**. El código se escribe en el buscador y se confirma con Enter. Los productos por kg piden los kilos.
+  - Arma el carrito (por unidad o por kg). El total lo calcula el servidor.
+  - "Cobrar" abre una **hoja de cobro** con cliente, comprobante (Boleta o Factura; la factura exige RUC) y método de pago (Efectivo, Yape / Plin o Tarjeta).
+  - "Confirmar cobro" registra la venta y descuenta el stock en una sola operación. Un doble clic registra una sola venta.
+- **Clientes:** nombre y documento opcional (DNI de 8 dígitos o RUC de 11). El vendedor y el dueño los crean desde la hoja de cobro. El vendedor ve el documento enmascarado ("DNI ••••0001").
+- **Productos** (solo dueño): lista con el stock bajo resaltado, alta y edición (incluido un código de barras opcional de 8 a 14 dígitos), ajuste de stock con motivo e historial de movimientos (quién y cuándo).
 - **Resumen del día** (hora de Lima): total vendido, número de ventas, totales por método de pago, 5 productos más vendidos y stock bajo. La ganancia solo la ve el dueño.
 
 ## Requisitos
@@ -38,7 +43,19 @@ npm run db:migrar     # crea o actualiza las tablas (la app también migra al ar
 npm run db:sembrar    # BORRA la base y carga datos de ejemplo (pide confirmación)
 ```
 
-`db:sembrar` crea los usuarios dueño y vendedor con las variables `E2E_*` y 25 productos inventados, 6 de ellos por kg. También genera ventas de los últimos 7 días con una semilla fija: dos ejecuciones el mismo día dan los mismos datos. Al final verifica que el stock cuadre con los movimientos. Con `npm run db:sembrar -- --si` no pide confirmación.
+**Antes de actualizar la app con migraciones nuevas, respalda tu base.** Detén `npm run dev` y copia el archivo con su respaldo de SQLite (incluye lo que está en el archivo `-wal`):
+
+```bash
+node -e "const D=require('better-sqlite3');new D('data/bodeguita.db',{readonly:true}).backup('data/bodeguita.respaldo.db').then(()=>console.log('ok'))"
+```
+
+Para volver atrás, restaura la copia sobre `data/bodeguita.db` y borra `data/bodeguita.db-wal` y `data/bodeguita.db-shm`.
+
+`db:sembrar` crea los usuarios dueño y vendedor con las variables `E2E_*`, 5 clientes inventados (documentos con ceros iniciales) y 25 productos inventados, 6 de ellos por kg y 18 con códigos de barras de prefijo 200 (uso interno, no corresponden a productos reales). También genera ventas de los últimos 7 días con una semilla fija: dos ejecuciones el mismo día dan los mismos datos. Al final verifica que el stock cuadre con los movimientos. Con `npm run db:sembrar -- --si` no pide confirmación.
+
+## Lector de código de barras
+
+Se usa un lector USB o Bluetooth que escribe como un teclado y termina con **Enter**, que es la configuración de fábrica de la mayoría. Con el foco en "Buscar producto", cada escaneo agrega el producto. Si un código no está registrado, el dueño ve un botón para darlo de alta con ese código ya escrito. Los lectores configurados con Tab u otro sufijo, y la lectura con la cámara del celular, no están soportados.
 
 ## Desarrollo
 

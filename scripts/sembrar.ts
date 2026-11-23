@@ -12,6 +12,7 @@ import readline from "node:readline/promises";
 import { abrirDb, rutaDesdeEntorno } from "../src/servidor/db/conexion";
 import { crearUsuario, type Usuario } from "../src/servidor/auth/usuarios";
 import { crearProducto } from "../src/servidor/servicios/productos";
+import { crearCliente } from "../src/servidor/servicios/clientes";
 import { ajustarStock, productosDescuadrados } from "../src/servidor/servicios/inventario";
 import { cobrar } from "../src/servidor/servicios/cobro";
 import { resumenDelDia } from "../src/servidor/servicios/resumen";
@@ -19,6 +20,7 @@ import { ErrorStockInsuficiente } from "../src/servidor/dominio/errores";
 import { fechaLima, instanteDesdeHoraLima, sumarDias } from "../src/servidor/dominio/fechas";
 import { formatearSoles } from "../src/servidor/dominio/dinero";
 import type { MetodoPago } from "../src/servidor/dominio/pagos";
+import { ID_CLIENTE_VARIOS } from "../src/servidor/dominio/documentos";
 
 type Semilla = { nombre: string; unidad: "unidad" | "kg"; precio: string; costo: string; minimo: string; inicial: string };
 
@@ -49,6 +51,47 @@ const PRODUCTOS: Semilla[] = [
   { nombre: "Papa Inventada", unidad: "kg", precio: "2,80", costo: "1,90", minimo: "5", inicial: "30" },
   { nombre: "Cebolla Inventada", unidad: "kg", precio: "3,20", costo: "2,10", minimo: "3", inicial: "15" },
   { nombre: "Limón Inventado", unidad: "kg", precio: "5,50", costo: "3,90", minimo: "2", inicial: "4" },
+];
+
+/**
+ * Códigos de barras INVENTADOS con prefijo GS1 200 (uso interno de cada tienda, no son productos reales).
+ * El número indica el orden: 1 → 2000000000015, 2 → 2000000000022… (con dígito de control EAN-13).
+ * Algunos productos quedan sin código para seguir probando la búsqueda por nombre.
+ */
+const CODIGOS: Record<string, number> = {
+  "Gaseosa Inventada 500 ml": 1,
+  "Pollo Inventado": 2,
+  "Agua Inventada 625 ml": 3,
+  "Leche Inventada 400 g": 4,
+  "Pan de Molde Inventado": 5,
+  "Galletas Inventadas de Soda": 6,
+  "Fideos Inventados 500 g": 7,
+  "Aceite Inventado 1 L": 8,
+  "Atún Inventado 170 g": 9,
+  "Jabón Inventado": 10,
+  "Papel Higiénico Inventado x4": 11,
+  "Detergente Inventado 500 g": 12,
+  "Yogur Inventado 1 L": 13,
+  "Chocolate Inventado": 14,
+  "Cerveza Inventada 620 ml": 15,
+  "Café Inventado 50 g": 16,
+  "Arroz Inventado": 17,
+  "Azúcar Inventada": 18,
+};
+
+function codigoEan13(numero: number): string {
+  const base = `200${String(numero).padStart(9, "0")}`;
+  const suma = [...base].reduce((total, d, i) => total + Number(d) * (i % 2 === 0 ? 1 : 3), 0);
+  return `${base}${(10 - (suma % 10)) % 10}`;
+}
+
+/** Clientes INVENTADOS con documentos claramente ficticios (ceros iniciales). */
+const CLIENTES = [
+  { nombre: "Rosa Inventada", documento: "00000001" },
+  { nombre: "Luis Inventado", documento: "00000002" },
+  { nombre: "Carmen Inventada", documento: "00000003" },
+  { nombre: "Bodega Inventada SAC", documento: "20000000001" },
+  { nombre: "Restaurante Inventado EIRL", documento: "20000000002" },
 ];
 
 /** Productos que no se reponen, para que el resumen muestre stock bajo. */
@@ -119,10 +162,27 @@ async function main() {
 
   const productos = PRODUCTOS.map((p) => ({
     ...p,
-    id: crearProducto(db, dueno, { nombre: p.nombre, unidad: p.unidad, precio: p.precio, costo: p.costo, stockMinimo: p.minimo, stockInicial: p.inicial }, inicio),
+    id: crearProducto(
+      db,
+      dueno,
+      {
+        nombre: p.nombre,
+        unidad: p.unidad,
+        precio: p.precio,
+        costo: p.costo,
+        stockMinimo: p.minimo,
+        stockInicial: p.inicial,
+        codigoBarras: CODIGOS[p.nombre] ? codigoEan13(CODIGOS[p.nombre]) : "",
+      },
+      inicio,
+    ),
   }));
 
-  const metodos: MetodoPago[] = ["efectivo", "efectivo", "efectivo", "efectivo", "yape", "yape", "yape", "plin", "plin", "tarjeta"];
+  const clientes = CLIENTES.map((c) => ({ ...crearCliente(db, dueno, c, inicio), ruc: c.documento.length === 11 }));
+  const conRuc = clientes.filter((c) => c.ruc);
+  const conDni = clientes.filter((c) => !c.ruc);
+
+  const metodos: MetodoPago[] = ["efectivo", "efectivo", "efectivo", "efectivo", "billetera", "billetera", "billetera", "billetera", "billetera", "tarjeta"];
   let ventas = 0;
   let rechazadas = 0;
 
@@ -166,11 +226,25 @@ async function main() {
         const cantidad = p.unidad === "kg" ? `${azar.entero(0, 1)},${String(azar.entero(5, 99) * 10).padStart(3, "0")}` : String(azar.entero(1, 3));
         return { productoId: p.id, cantidad };
       });
+      // ~15 % Factura a un cliente con RUC, ~20 % Boleta a un cliente con DNI, el resto "Cliente varios".
+      const tirada = azar.siguiente();
+      const [clienteId, comprobante] =
+        tirada < 0.15
+          ? [azar.elegir(conRuc).id, "factura"]
+          : tirada < 0.35
+            ? [azar.elegir(conDni).id, "boleta"]
+            : [ID_CLIENTE_VARIOS, "boleta"];
       try {
         cobrar(
           db,
           azar.siguiente() < 0.8 ? vendedor : dueno,
-          { claveCobro: `semilla-${fecha}-${String(i).padStart(4, "0")}`, metodoPago: azar.elegir(metodos), lineas },
+          {
+            claveCobro: `semilla-${fecha}-${String(i).padStart(4, "0")}`,
+            metodoPago: azar.elegir(metodos),
+            clienteId,
+            comprobante,
+            lineas,
+          },
           instanteDesdeHoraLima(fecha, Math.floor(minuto / 60), minuto % 60),
         );
         ventas++;
@@ -183,6 +257,12 @@ async function main() {
 
   const descuadrados = productosDescuadrados(db);
   const negativos = (db.prepare("SELECT COUNT(*) AS n FROM productos WHERE stock_milesimas < 0").get() as { n: number }).n;
+  const facturasSinRuc = (
+    db.prepare("SELECT COUNT(*) AS n FROM ventas WHERE tipo_comprobante = 'factura' AND length(coalesce(cliente_documento, '')) <> 11").get() as { n: number }
+  ).n;
+  const comprobantes = db
+    .prepare("SELECT tipo_comprobante AS t, COUNT(*) AS n FROM ventas GROUP BY tipo_comprobante ORDER BY t")
+    .all() as { t: string; n: number }[];
   const resumen = resumenDelDia(db, dueno, hoy);
   db.close();
 
@@ -190,7 +270,8 @@ async function main() {
   console.log(`Usuarios: 2 · Productos: ${productos.length} · Ventas: ${ventas} (rechazadas por stock: ${rechazadas})`);
   console.log(`Hoy (${hoy}): ${resumen.numeroVentas} ventas por ${formatearSoles(resumen.totalCentimos)} · stock bajo: ${resumen.stockBajo.length}`);
   console.log(`Consistencia: ${descuadrados.length === 0 ? "OK" : `${descuadrados.length} productos descuadrados`} · stock negativo: ${negativos}`);
-  if (descuadrados.length > 0 || negativos > 0) process.exit(1);
+  console.log(`Clientes: ${CLIENTES.length + 1} · Comprobantes: ${comprobantes.map((c) => `${c.t} ${c.n}`).join(", ")} · facturas sin RUC: ${facturasSinRuc}`);
+  if (descuadrados.length > 0 || negativos > 0 || facturasSinRuc > 0) process.exit(1);
 }
 
 main().catch((error) => {

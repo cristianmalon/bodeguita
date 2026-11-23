@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { aplicarMigraciones } from "@/servidor/db/migraciones";
+import { aplicarMigraciones, MIGRACIONES } from "@/servidor/db/migraciones";
 import { crearDbPrueba, crearUsuariosPrueba, productoPrueba } from "../soporte/db";
 
 describe("conexión y migraciones", () => {
@@ -15,7 +15,7 @@ describe("conexión y migraciones", () => {
     expect(aplicarMigraciones(db)).toBe(0);
     expect(aplicarMigraciones(db)).toBe(0);
     const { n } = db.prepare("SELECT COUNT(*) AS n FROM migraciones").get() as { n: number };
-    expect(n).toBe(1);
+    expect(n).toBe(MIGRACIONES.length);
   });
 });
 
@@ -31,12 +31,14 @@ describe("restricciones de la base de datos", () => {
     const db = crearDbPrueba();
     const { vendedor } = crearUsuariosPrueba(db);
     const insertar = db.prepare(
-      `INSERT INTO ventas (clave_cobro, huella_cobro, usuario_id, metodo_pago, total_centimos, creada_en)
-       VALUES (?, 'h', ?, ?, 100, '2026-11-23T15:00:00.000Z')`,
+      `INSERT INTO ventas (clave_cobro, huella_cobro, usuario_id, metodo_pago, total_centimos, creada_en,
+                          cliente_id, cliente_nombre, tipo_comprobante)
+       VALUES (?, 'h', ?, ?, 100, '2026-11-23T15:00:00.000Z', 1, 'Cliente varios', 'boleta')`,
     );
     expect(() => insertar.run("clave-1", vendedor.id, "bitcoin")).toThrow(/CHECK/);
+    expect(() => insertar.run("clave-1", vendedor.id, "yape")).toThrow(/CHECK/);
     insertar.run("clave-1", vendedor.id, "efectivo");
-    expect(() => insertar.run("clave-1", vendedor.id, "yape")).toThrow(/UNIQUE/);
+    expect(() => insertar.run("clave-1", vendedor.id, "billetera")).toThrow(/UNIQUE/);
   });
 
   it("no permite dos productos activos con el mismo nombre normalizado", () => {

@@ -78,6 +78,7 @@ export default async function PaginaProducto({
                 costo: centimosATexto(producto.costoCentimos),
                 stockMinimo: milesimasATexto(producto.stockMinimoMilesimas, producto.unidad),
                 activo: producto.activo,
+                codigoBarras: producto.codigoBarras ?? "",
               }}
             />
           </CardContent>

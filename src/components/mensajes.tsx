@@ -2,9 +2,10 @@ import { CircleAlert, CircleCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** Mensaje de error de un formulario o acción (role="alert"). */
-export function MensajeError({ children, className }: { children: React.ReactNode; className?: string }) {
+export function MensajeError({ children, className, id }: { children: React.ReactNode; className?: string; id?: string }) {
   return (
     <p
+      id={id}
       role="alert"
       className={cn(
         "flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive",

@@ -73,13 +73,13 @@ describe("historial y consistencia", () => {
     const a = productoPrueba(db, dueno, { nombre: "A Inventado", stockInicial: "10" });
     const b = productoPrueba(db, dueno, { nombre: "B Inventado", unidad: "kg", stockInicial: "3,5" });
     const c = productoPrueba(db, dueno, { nombre: "C Inventado", stockInicial: "0" });
-    cobrar(db, vendedor, { claveCobro: "consistencia-000000001", metodoPago: "yape", lineas: [{ productoId: a, cantidad: "2" }, { productoId: b, cantidad: "1,25" }] });
+    cobrar(db, vendedor, { claveCobro: "consistencia-000000001", metodoPago: "billetera", lineas: [{ productoId: a, cantidad: "2" }, { productoId: b, cantidad: "1,25" }] });
     ajustarStock(db, dueno, { productoId: b, cantidad: "-0,25", motivo: "Merma" });
     ajustarStock(db, dueno, { productoId: c, cantidad: "4", motivo: "Reposición" });
     expect(() =>
-      cobrar(db, vendedor, { claveCobro: "consistencia-000000002", metodoPago: "plin", lineas: [{ productoId: c, cantidad: "5" }] }),
+      cobrar(db, vendedor, { claveCobro: "consistencia-000000002", metodoPago: "billetera", lineas: [{ productoId: c, cantidad: "5" }] }),
     ).toThrow(/No hay stock suficiente/);
-    cobrar(db, vendedor, { claveCobro: "consistencia-000000003", metodoPago: "plin", lineas: [{ productoId: c, cantidad: "4" }] });
+    cobrar(db, vendedor, { claveCobro: "consistencia-000000003", metodoPago: "billetera", lineas: [{ productoId: c, cantidad: "4" }] });
     expect(productosDescuadrados(db)).toEqual([]);
     expect([stockDe(db, a), stockDe(db, b), stockDe(db, c)]).toEqual([8000, 2000, 0]);
   });

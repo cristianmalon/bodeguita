@@ -38,7 +38,13 @@ export type DatosProductoE2E = {
   costo?: string;
   stockMinimo?: string;
   stockInicial?: string;
+  codigoBarras?: string;
 };
+
+/** Código de barras inventado y único por prueba (prefijo 201, uso interno de la tienda). */
+export function codigoUnico(): string {
+  return `201${String(Date.now()).slice(-7)}${String(Math.floor(Math.random() * 1000)).padStart(3, "0")}`;
+}
 
 /** Crea un producto desde la pantalla del dueño y deja la página en su ficha. */
 export async function crearProductoUI(page: Page, datos: DatosProductoE2E) {
@@ -49,6 +55,7 @@ export async function crearProductoUI(page: Page, datos: DatosProductoE2E) {
   await page.getByLabel("Precio de venta (S/)").fill(datos.precio ?? "2,50");
   await page.getByLabel("Costo (S/)").fill(datos.costo ?? "1,80");
   await page.getByLabel("Stock inicial").fill(datos.stockInicial ?? "10");
+  if (datos.codigoBarras !== undefined) await page.getByLabel("Código de barras").fill(datos.codigoBarras);
   await page.getByRole("button", { name: "Crear producto" }).click();
   await expect(page.getByRole("status")).toHaveText("Producto creado.");
 }

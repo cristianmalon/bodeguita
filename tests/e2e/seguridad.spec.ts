@@ -79,7 +79,7 @@ test("el vendedor no puede ejecutar acciones del dueño enviándolas directament
   await expect(alerta(vendedor)).toContainText("No tienes permiso para esta acción");
 });
 
-test("ninguna respuesta para el vendedor contiene costos ni ganancias", async ({ browser }) => {
+test("ninguna respuesta para el vendedor contiene costos, ganancias ni documentos completos de clientes", async ({ browser }) => {
   const dueno = await paginaCon(browser, "dueno");
   const nombre = nombreUnico("Producto Rastreado");
   await crearProductoUI(dueno, { nombre, precio: "4,20", costo: "3,33", stockInicial: "10" });
@@ -99,9 +99,13 @@ test("ninguna respuesta para el vendedor contiene costos ni ganancias", async ({
   await vendedor.goto("/caja");
   await buscarEnCaja(vendedor, nombre);
   await vendedor.getByRole("button", { name: `Agregar ${nombre}` }).click();
-  await vendedor.getByText("Tarjeta", { exact: true }).click();
   await expect(vendedor.getByTestId("total")).toHaveText("S/ 4,20");
   await vendedor.getByRole("button", { name: "Cobrar" }).click();
+  // El selector de clientes trae clientes con DNI y RUC (datos de ejemplo inventados).
+  await vendedor.getByLabel("Buscar cliente").fill("inventad");
+  await expect(vendedor.getByRole("group", { name: "Cliente" }).getByRole("radio")).not.toHaveCount(1);
+  await vendedor.getByText("Tarjeta", { exact: true }).click();
+  await vendedor.getByRole("button", { name: "Confirmar cobro" }).click();
   await expect(vendedor.getByRole("status")).toHaveText("Venta registrada: S/ 4,20");
   await vendedor.goto("/resumen");
   await expect(vendedor.getByTestId("total-vendido")).toBeVisible();
@@ -111,5 +115,12 @@ test("ninguna respuesta para el vendedor contiene costos ni ganancias", async ({
     expect(texto, url).not.toMatch(/costo|ganancia/i);
     expect(texto, url).not.toContain("3,33");
     expect(texto, url).not.toContain('"333"');
+    // Documentos de los clientes de ejemplo: al vendedor solo le llegan enmascarados ("DNI ••••0001").
+    for (const documento of ["00000001", "00000002", "00000003", "20000000001", "20000000002"]) {
+      expect(texto, url).not.toMatch(new RegExp(`(?<![0-9])${documento}(?![0-9])`));
+    }
   }
+  // Sí llegó al vendedor algún documento, pero enmascarado. Playwright decodifica las respuestas
+  // text/x-component (sin charset) como Windows-1252, así que "•" no se compara literalmente.
+  expect(cuerpos.some(({ texto }) => /"documentoVisible":"(DNI|RUC) [^0-9"]+0001"/.test(texto))).toBe(true);
 });

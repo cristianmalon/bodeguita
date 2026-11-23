@@ -8,7 +8,7 @@ test.describe("resumen del día", () => {
     await expect(page.getByTestId("total-vendido")).toHaveText(/^S\/ [\d ]+,\d{2}$/);
     await expect(page.getByTestId("numero-ventas")).toHaveText(/^\d+$/);
     await expect(page.getByTestId("ganancia")).toHaveText(/^-?S\/ [\d ]+,\d{2}$/);
-    for (const metodo of ["efectivo", "yape", "plin", "tarjeta"]) {
+    for (const metodo of ["efectivo", "billetera", "tarjeta"]) {
       await expect(page.getByTestId(`metodo-${metodo}`)).toBeVisible();
     }
     expect(await page.getByTestId("mas-vendido").count()).toBeLessThanOrEqual(5);

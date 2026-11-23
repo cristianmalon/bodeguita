@@ -13,16 +13,19 @@ type Valores = {
   precio: string;
   costo: string;
   stockMinimo: string;
+  codigoBarras: string;
   activo: boolean;
 };
 
 type Props = {
   accion: (previo: EstadoFormulario, formulario: FormData) => Promise<EstadoFormulario>;
   valores?: Valores;
+  /** Código precargado (ya validado en el servidor) al llegar desde el aviso de la caja. */
+  codigoInicial?: string;
   modo: "crear" | "editar";
 };
 
-export function FormularioProducto({ accion, valores, modo }: Props) {
+export function FormularioProducto({ accion, valores, modo, codigoInicial }: Props) {
   const [estado, enviar, pendiente] = useActionState(accion, {});
 
   return (
@@ -37,6 +40,16 @@ export function FormularioProducto({ accion, valores, modo }: Props) {
           <option value="unidad">Por unidad</option>
           <option value="kg">Por kg</option>
         </select>
+      </label>
+      <label className="block space-y-1.5">
+        <span className={claseEtiqueta}>Código de barras</span>
+        <Input
+          name="codigoBarras"
+          inputMode="numeric"
+          maxLength={14}
+          placeholder="Opcional, de 8 a 14 dígitos"
+          defaultValue={valores?.codigoBarras ?? codigoInicial ?? ""}
+        />
       </label>
       <label className="block space-y-1.5">
         <span className={claseEtiqueta}>Stock mínimo</span>

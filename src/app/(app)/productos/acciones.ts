@@ -19,6 +19,8 @@ function leerDatos(formulario: FormData): DatosProducto {
     stockMinimo: formulario.get("stockMinimo"),
     stockInicial: formulario.get("stockInicial"),
     activo: formulario.get("activo"),
+    // Campo presente y vacío → quita el código; ausente → no lo cambia.
+    codigoBarras: formulario.get("codigoBarras") ?? undefined,
   };
 }
 

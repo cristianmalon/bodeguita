@@ -3,14 +3,22 @@ import { createHash } from "node:crypto";
 import type { Db } from "../db/tipos";
 import { asegurarRol, type Usuario } from "../auth/usuarios";
 import { formatearCantidad, importeLinea, parsearCantidad, type Unidad } from "../dominio/cantidades";
+import { esTipoComprobante, MENSAJE_FACTURA_SIN_RUC, type TipoComprobante } from "../dominio/comprobantes";
+import { esRuc, ID_CLIENTE_VARIOS } from "../dominio/documentos";
 import { ErrorNegocio, ErrorStockInsuficiente } from "../dominio/errores";
 import { esMetodoPago, type MetodoPago } from "../dominio/pagos";
 
-/** Lo único que el servidor acepta del cliente. Cualquier precio, total o rol enviado se ignora. */
+/**
+ * Lo único que el servidor acepta del cliente. Cualquier precio, total, rol, nombre o documento
+ * de cliente enviado se ignora: se leen de la base de datos.
+ * Sin `clienteId` se usa "Cliente varios"; sin `comprobante`, Boleta (los valores por defecto de la caja).
+ */
 export type SolicitudCobro = {
   claveCobro: unknown;
   metodoPago: unknown;
   lineas: unknown;
+  clienteId?: unknown;
+  comprobante?: unknown;
 };
 
 export type LineaCotizada = {
@@ -97,6 +105,19 @@ function leerMetodo(valor: unknown): MetodoPago {
   return valor;
 }
 
+function leerComprobante(valor: unknown): TipoComprobante {
+  if (valor === undefined || valor === null || valor === "") return "boleta";
+  if (!esTipoComprobante(valor)) throw new ErrorNegocio("Tipo de comprobante no válido");
+  return valor;
+}
+
+function leerClienteId(valor: unknown): number {
+  if (valor === undefined || valor === null || valor === "") return ID_CLIENTE_VARIOS;
+  const id = Number(valor);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new ErrorNegocio("Cliente no válido");
+  return id;
+}
+
 /**
  * Registra una venta y descuenta el stock en una sola transacción.
  * - La misma clave con el mismo contenido devuelve la venta ya registrada (doble clic, reintento).
@@ -107,6 +128,8 @@ export function cobrar(db: Db, usuario: Usuario, solicitud: SolicitudCobro, ahor
   asegurarRol(usuario, "dueno", "vendedor");
   const clave = leerClave(solicitud.claveCobro);
   const metodo = leerMetodo(solicitud.metodoPago);
+  const comprobante = leerComprobante(solicitud.comprobante);
+  const clienteId = leerClienteId(solicitud.clienteId);
 
   return db
     .transaction((): ResultadoCobro => {
@@ -114,7 +137,15 @@ export function cobrar(db: Db, usuario: Usuario, solicitud: SolicitudCobro, ahor
       // el descuento de stock de abajo exige que sigan activos.
       const items = prepararLineas(db, solicitud.lineas, false);
       const huella = createHash("sha256")
-        .update(JSON.stringify({ u: usuario.id, m: metodo, l: items.map((i) => [i.producto.id, i.cantidad]) }))
+        .update(
+          JSON.stringify({
+            u: usuario.id,
+            m: metodo,
+            c: clienteId,
+            t: comprobante,
+            l: items.map((i) => [i.producto.id, i.cantidad]),
+          }),
+        )
         .digest("hex");
 
       const existente = db
@@ -126,6 +157,13 @@ export function cobrar(db: Db, usuario: Usuario, solicitud: SolicitudCobro, ahor
         }
         return { ventaId: existente.id, totalCentimos: existente.total, repetida: true };
       }
+
+      // El nombre y el documento del cliente se copian desde la base, nunca desde la petición.
+      const cliente = db.prepare("SELECT nombre, documento FROM clientes WHERE id = ?").get(clienteId) as
+        | { nombre: string; documento: string | null }
+        | undefined;
+      if (!cliente) throw new ErrorNegocio("El cliente no existe");
+      if (comprobante === "factura" && !esRuc(cliente.documento)) throw new ErrorNegocio(MENSAJE_FACTURA_SIN_RUC);
 
       const descontar = db.prepare(
         `UPDATE productos SET stock_milesimas = stock_milesimas - ?, actualizado_en = ?
@@ -153,10 +191,11 @@ export function cobrar(db: Db, usuario: Usuario, solicitud: SolicitudCobro, ahor
 
       const venta = db
         .prepare(
-          `INSERT INTO ventas (clave_cobro, huella_cobro, usuario_id, metodo_pago, total_centimos, creada_en)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO ventas (clave_cobro, huella_cobro, usuario_id, metodo_pago, total_centimos, creada_en,
+                              cliente_id, cliente_nombre, cliente_documento, tipo_comprobante)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(clave, huella, usuario.id, metodo, total, fecha);
+        .run(clave, huella, usuario.id, metodo, total, fecha, clienteId, cliente.nombre, cliente.documento, comprobante);
       const ventaId = Number(venta.lastInsertRowid);
 
       const insertarItem = db.prepare(

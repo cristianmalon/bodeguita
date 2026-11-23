@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { alerta, crearProductoUI, iniciarSesion, nombreUnico } from "./ayuda";
+import { alerta, codigoUnico, crearProductoUI, iniciarSesion, nombreUnico } from "./ayuda";
 
 test.describe("productos (dueño)", () => {
   test.beforeEach(async ({ page }) => {
@@ -70,5 +70,59 @@ test.describe("productos (dueño)", () => {
     await page.getByRole("button", { name: "Registrar ajuste" }).click();
     await expect(alerta(page)).toHaveText("El ajuste dejaría el stock en negativo: quedan 2,000 kg");
     await expect(page.getByTestId("stock-actual")).toHaveText("2,000 kg");
+  });
+});
+
+// Escenarios de specs/catalogo-productos "Código de barras del producto" (tarea 4.2).
+test.describe("código de barras (dueño)", () => {
+  test.beforeEach(async ({ page }) => {
+    await iniciarSesion(page, "dueno");
+  });
+
+  test("crear con código, cambiarlo y quitarlo", async ({ page }) => {
+    const codigo = codigoUnico();
+    await crearProductoUI(page, { nombre: nombreUnico("Galleta Inventada"), codigoBarras: codigo });
+    await expect(page.getByLabel("Código de barras")).toHaveValue(codigo);
+
+    const otro = codigoUnico();
+    await page.getByLabel("Código de barras").fill(otro);
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Cambios guardados" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("Código de barras")).toHaveValue(otro);
+
+    await page.getByLabel("Código de barras").fill("");
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Cambios guardados" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("Código de barras")).toHaveValue("");
+  });
+
+  async function intentarCrear(page: import("@playwright/test").Page, codigoBarras: string) {
+    await page.goto("/productos/nuevo");
+    await page.getByLabel("Nombre").fill(nombreUnico("Otra Galleta"));
+    await page.getByLabel("Precio de venta (S/)").fill("1");
+    await page.getByLabel("Costo (S/)").fill("1");
+    await page.getByLabel("Código de barras").fill(codigoBarras);
+    await page.getByRole("button", { name: "Crear producto" }).click();
+  }
+
+  test("Código con formato inválido", async ({ page }) => {
+    await intentarCrear(page, "1234567");
+    await expect(alerta(page)).toHaveText("El código de barras debe tener entre 8 y 14 dígitos");
+  });
+
+  test("Código repetido", async ({ page }) => {
+    const codigo = codigoUnico();
+    await crearProductoUI(page, { nombre: nombreUnico("Galleta Inventada"), codigoBarras: codigo });
+    await intentarCrear(page, codigo);
+    await expect(alerta(page)).toHaveText("Ese código de barras ya pertenece a otro producto");
+  });
+
+  test("formulario con código precargado solo si el formato es válido", async ({ page }) => {
+    await page.goto("/productos/nuevo?codigo=2009999999999");
+    await expect(page.getByLabel("Código de barras")).toHaveValue("2009999999999");
+    await page.goto("/productos/nuevo?codigo=abc");
+    await expect(page.getByLabel("Código de barras")).toHaveValue("");
   });
 });

@@ -33,17 +33,19 @@ test.describe("caja", () => {
     await caja.getByRole("button", { name: `Quitar ${gaseosa}` }).click();
     await expect(caja.getByTestId("total")).toHaveText("S/ 8,93");
 
+    // Escenario "Cobro correcto": Cobrar abre la hoja, se elige Yape / Plin y se confirma.
     await caja.getByRole("button", { name: "Cobrar" }).click();
-    await expect(alerta(caja)).toHaveText("Elige un método de pago");
-
-    await caja.getByText("Yape", { exact: true }).click();
-    await caja.getByRole("button", { name: "Cobrar" }).click();
+    await expect(caja.getByRole("dialog", { name: "Cobro" })).toBeVisible();
+    await expect(caja.getByTestId("total-cobro")).toHaveText("S/ 8,93");
+    await caja.getByText("Yape / Plin", { exact: true }).click();
+    await caja.getByRole("button", { name: "Confirmar cobro" }).click();
     await expect(caja.getByRole("status")).toHaveText("Venta registrada: S/ 8,93");
+    await expect(caja.getByRole("dialog", { name: "Cobro" })).toHaveCount(0);
     await expect(caja.getByTestId("linea-carrito")).toHaveCount(0);
     await expect(await stockEnCaja(caja, pollo)).toContainText("Stock: 4,250 kg");
   });
 
-  test("doble clic en Cobrar registra una sola venta", async ({ browser }) => {
+  test("doble clic en Confirmar cobro registra una sola venta", async ({ browser }) => {
     const dueno = await paginaCon(browser, "dueno");
     const nombre = nombreUnico("Galleta Inventada");
     await crearProductoUI(dueno, { nombre, precio: "0,80", stockInicial: "10" });
@@ -51,9 +53,9 @@ test.describe("caja", () => {
     const caja = await paginaCon(browser, "vendedor");
     await agregarAlCarrito(caja, nombre);
     await caja.getByLabel(`Cantidad de ${nombre}`).fill("3");
-    await caja.getByText("Efectivo", { exact: true }).click();
     await expect(caja.getByTestId("total")).toHaveText("S/ 2,40");
-    await caja.getByRole("button", { name: "Cobrar" }).dblclick();
+    await caja.getByRole("button", { name: "Cobrar" }).click();
+    await caja.getByRole("button", { name: "Confirmar cobro" }).dblclick();
     await expect(caja.getByRole("status")).toHaveText("Venta registrada: S/ 2,40");
     await expect(await stockEnCaja(caja, nombre)).toContainText("Stock: 7");
 
@@ -68,11 +70,12 @@ test.describe("caja", () => {
 
     const caja = await paginaCon(browser, "vendedor");
     await agregarAlCarrito(caja, nombre);
-    await caja.getByText("Plin", { exact: true }).click();
+    await caja.getByRole("button", { name: "Cobrar" }).click();
+    await caja.getByText("Yape / Plin", { exact: true }).click();
 
     // Captura la petición real de cobro y la reenvía 3 veces más desde el navegador.
     const peticion = caja.waitForRequest((r) => r.method() === "POST" && !!r.headers()["next-action"] && (r.postData() ?? "").includes("claveCobro"));
-    await caja.getByRole("button", { name: "Cobrar" }).click();
+    await caja.getByRole("button", { name: "Confirmar cobro" }).click();
     const original = await peticion;
     await expect(caja.getByRole("status")).toHaveText("Venta registrada: S/ 1,50");
     const encabezados = original.headers();
@@ -99,8 +102,8 @@ test.describe("caja", () => {
     const caja = await paginaCon(browser, "vendedor");
     await agregarAlCarrito(caja, nombre);
     await caja.getByLabel(`Cantidad de ${nombre}`).fill("0,500");
-    await caja.getByText("Efectivo", { exact: true }).click();
     await caja.getByRole("button", { name: "Cobrar" }).click();
+    await caja.getByRole("button", { name: "Confirmar cobro" }).click();
     await expect(alerta(caja)).toHaveText(`No hay stock suficiente de ${nombre}: quedan 0,480 kg`);
     await expect(caja.getByTestId("linea-carrito")).toHaveCount(1);
 
@@ -109,7 +112,8 @@ test.describe("caja", () => {
     await dueno.getByRole("button", { name: "Registrar ajuste" }).click();
     await expect(dueno.getByTestId("stock-actual")).toHaveText("0,500 kg");
 
-    await caja.getByRole("button", { name: "Cobrar" }).click();
+    // La hoja sigue abierta con el carrito y lo elegido: se vuelve a confirmar.
+    await caja.getByRole("button", { name: "Confirmar cobro" }).click();
     await expect(caja.getByRole("status")).toHaveText("Venta registrada: S/ 5,95");
     await dueno.reload();
     await expect(dueno.getByTestId("stock-actual")).toHaveText("0,000 kg");

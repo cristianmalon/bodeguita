@@ -1,10 +1,10 @@
-export const METODOS_PAGO = ["efectivo", "yape", "plin", "tarjeta"] as const;
+/** "billetera" agrupa Yape y Plin (billetera digital). */
+export const METODOS_PAGO = ["efectivo", "billetera", "tarjeta"] as const;
 export type MetodoPago = (typeof METODOS_PAGO)[number];
 
 export const NOMBRES_METODO_PAGO: Record<MetodoPago, string> = {
   efectivo: "Efectivo",
-  yape: "Yape",
-  plin: "Plin",
+  billetera: "Yape / Plin",
   tarjeta: "Tarjeta",
 };
 
