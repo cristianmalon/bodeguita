@@ -1,4 +1,7 @@
 import Link from "next/link";
+import { LogOut, Store } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { exigirUsuarioPagina } from "@/servidor/web/sesion";
 import { cerrarSesion } from "./acciones-sesion";
 
@@ -16,28 +19,32 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
-          <span className="text-lg font-bold text-emerald-800">Bodeguita</span>
-          <nav className="flex flex-1 flex-wrap gap-1">
+      <header className="border-b bg-card">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
+          <span className="flex items-center gap-2 text-lg font-bold text-primary">
+            <Store aria-hidden className="size-5" />
+            Bodeguita
+          </span>
+          <nav
+            aria-label="Principal"
+            className="order-last -mx-1 flex w-full gap-1 overflow-x-auto md:order-none md:mx-0 md:w-auto md:flex-1"
+          >
             {enlaces.map((enlace) => (
-              <Link
-                key={enlace.href}
-                href={enlace.href}
-                className="rounded-lg px-3 py-1.5 text-sm font-medium text-stone-700 hover:bg-stone-100"
-              >
+              <Link key={enlace.href} href={enlace.href} className={buttonVariants({ variant: "ghost" })}>
                 {enlace.texto}
               </Link>
             ))}
           </nav>
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-stone-600">
-              {usuario.nombre} · {NOMBRE_ROL[usuario.rol]}
+          <div className="ml-auto flex min-w-0 items-center gap-2">
+            <span className="hidden min-w-0 items-center gap-2 text-sm text-muted-foreground sm:flex">
+              <span className="truncate">{usuario.nombre}</span>
             </span>
+            <Badge variant="secondary">{NOMBRE_ROL[usuario.rol]}</Badge>
             <form action={cerrarSesion}>
-              <button type="submit" className="rounded-lg border border-stone-300 px-3 py-1.5 hover:bg-stone-100">
+              <Button type="submit" variant="outline">
+                <LogOut aria-hidden />
                 Cerrar sesión
-              </button>
+              </Button>
             </form>
           </div>
         </div>

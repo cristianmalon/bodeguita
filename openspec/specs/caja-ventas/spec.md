@@ -1,10 +1,10 @@
-# Spec Delta
+# caja-ventas Specification
 
 ## Purpose
 
 Permite registrar ventas desde la caja: armar un carrito, ver el total que calcula el servidor, elegir el método de pago y cobrar. El cobro registra la venta y descuenta el stock en una sola operación, sin duplicados ni ventas sin stock.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Carrito de venta
 El sistema MUST permitir que el vendedor y el dueño agreguen productos encontrados al carrito, cambien su cantidad y los quiten. Si se agrega un producto que ya está en el carrito, se suma a su línea existente.
@@ -38,7 +38,7 @@ El servidor MUST calcular el subtotal de cada línea con el precio vigente del p
 - **ENTONCES** (THEN) el servidor ignora ese valor y registra la venta a S/ 4,20
 
 ### Requirement: Método de pago
-Cada venta MUST tener exactamente un método de pago entre: Efectivo, Yape, Plin y Tarjeta. No se puede cobrar sin elegir uno.
+Cada venta MUST tener exactamente un método de pago entre: Efectivo, Yape, Plin y Tarjeta. No se puede cobrar sin elegir uno. La opción elegida MUST identificarse como marcada para las tecnologías de asistencia y verse distinta de las demás no solo por el color (relleno y marca ✓).
 
 #### Scenario: Cobrar sin método de pago
 - **DADO** (GIVEN) un carrito con productos
@@ -49,6 +49,40 @@ Cada venta MUST tener exactamente un método de pago entre: Efectivo, Yape, Plin
 - **DADO** (GIVEN) un carrito con productos
 - **CUANDO** (WHEN) la petición de cobro trae un método que no está en la lista
 - **ENTONCES** (THEN) el servidor rechaza la venta
+
+#### Scenario: Método elegido visible y accesible
+- **DADO** (GIVEN) la caja con los cuatro métodos de pago sin elegir
+- **CUANDO** (WHEN) el vendedor elige Yape
+- **ENTONCES** (THEN) Yape se anuncia como opción marcada a los lectores de pantalla y se muestra rellena con una marca ✓
+- **Y** (AND) los otros tres métodos se anuncian como no marcados y sin relleno
+
+### Requirement: Productos frecuentes en la caja
+La caja MUST mostrar accesos rápidos a hasta 6 productos activos: los vendidos en más ventas durante los últimos 7 días calendario de Lima (incluido hoy), con desempate por nombre. Cada acceso muestra nombre y precio, nunca el costo, y agrega el producto al carrito igual que "Agregar". Si no hubo ventas en esos 7 días, la sección no se muestra.
+
+#### Scenario: Orden por número de ventas
+- **DADO** (GIVEN) un producto vendido en 3 ventas y otro vendido en 2 ventas durante los últimos 7 días
+- **CUANDO** (WHEN) el vendedor abre la caja
+- **ENTONCES** (THEN) la sección "Frecuentes" muestra primero el producto con 3 ventas
+
+#### Scenario: Ventana de 7 días en hora de Lima
+- **DADO** (GIVEN) hoy es 23 de noviembre en Lima, una venta a las 00:00 del 17 de noviembre en Lima y otra a las 23:59 del 16 de noviembre en Lima
+- **CUANDO** (WHEN) se calculan los frecuentes
+- **ENTONCES** (THEN) cuenta la venta del 17 de noviembre y no la del 16
+
+#### Scenario: Sin ventas recientes
+- **DADO** (GIVEN) que no hubo ventas en los últimos 7 días de Lima
+- **CUANDO** (WHEN) el vendedor abre la caja
+- **ENTONCES** (THEN) la sección "Frecuentes" no se muestra
+
+#### Scenario: Agregar desde frecuentes
+- **DADO** (GIVEN) "Gaseosa Inventada 500 ml" entre los frecuentes y un carrito vacío
+- **CUANDO** (WHEN) el vendedor pulsa su acceso rápido
+- **ENTONCES** (THEN) el carrito muestra una línea de "Gaseosa Inventada 500 ml" con cantidad 1, igual que al pulsar "Agregar"
+
+#### Scenario: Productos desactivados y costo
+- **DADO** (GIVEN) un producto muy vendido que luego se desactivó
+- **CUANDO** (WHEN) se calculan los frecuentes para una sesión de vendedor
+- **ENTONCES** (THEN) ese producto no aparece y ninguno de los frecuentes incluye su costo
 
 ### Requirement: Cobro atómico
 Al cobrar, el sistema MUST registrar la venta, sus líneas (con nombre, precio unitario y costo unitario vigentes en ese momento), el descuento de stock y los movimientos de stock en una sola operación: se aplican todos o ninguno.

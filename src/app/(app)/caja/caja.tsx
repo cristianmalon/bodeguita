@@ -1,6 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { Check, Plus, Search, ShoppingCart, Trash2, Zap } from "lucide-react";
+import { MensajeError, MensajeExito } from "@/components/mensajes";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
 import { formatearCantidad, type Unidad } from "@/servidor/dominio/cantidades";
 import { formatearSoles } from "@/servidor/dominio/dinero";
 import { METODOS_PAGO, NOMBRES_METODO_PAGO, type MetodoPago } from "@/servidor/dominio/pagos";
@@ -20,7 +26,7 @@ function sumarUno(cantidad: string): string {
   return String(Number.isFinite(actual) && actual > 0 ? actual + 1 : 1);
 }
 
-export function Caja() {
+export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
   const [busqueda, setBusqueda] = useState("");
   const [resultados, setResultados] = useState<ProductoCaja[] | null>(null);
   const [lineas, setLineas] = useState<Linea[]>([]);
@@ -122,145 +128,189 @@ export function Caja() {
     cotizacion?.lineas.find((l) => l.productoId === productoId)?.subtotalCentimos;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_420px]">
-      <section aria-labelledby="titulo-buscar" className="space-y-3">
-        <h1 id="titulo-buscar" className="text-xl font-semibold">
+    <div className="grid items-start gap-6 pb-20 lg:grid-cols-[1fr_420px] lg:pb-0">
+      {/* Solo en celular: total siempre visible y acceso directo al carrito. */}
+      {lineas.length > 0 && (
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t bg-card/95 px-4 py-2 backdrop-blur lg:hidden">
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
+            <span className="text-sm text-muted-foreground">
+              {lineas.length} {lineas.length === 1 ? "producto" : "productos"} ·{" "}
+              <strong className="text-base text-foreground tabular-nums">
+                {formatearSoles(cotizacion?.totalCentimos ?? 0)}
+              </strong>
+            </span>
+            <a href="#carrito" className={buttonVariants()}>
+              <ShoppingCart aria-hidden />
+              Ir al carrito
+            </a>
+          </div>
+        </div>
+      )}
+      <section aria-labelledby="titulo-buscar" className="space-y-4">
+        <h1 id="titulo-buscar" className="text-2xl font-semibold">
           Caja
         </h1>
-        <input
-          type="search"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar producto por nombre…"
-          aria-label="Buscar producto"
-          className="w-full rounded-xl border border-stone-300 bg-white px-4 py-3 text-lg"
-          autoFocus
-        />
-        {resultados && resultados.length === 0 && (
-          <p className="text-stone-600">No se encontraron productos</p>
-        )}
-        {resultados && resultados.length > 0 && (
-          <ul aria-label="Resultados" className="divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white">
-            {resultados.map((producto) => (
-              <li key={producto.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                <div>
-                  <p className="font-medium">{producto.nombre}</p>
-                  <p className="text-sm text-stone-600">
-                    {formatearSoles(producto.precioCentimos)}
-                    {sufijoPrecio(producto.unidad)} · Stock: {formatearCantidad(producto.stockMilesimas, producto.unidad)}
-                  </p>
-                </div>
-                <button
+
+        <div className="relative">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar producto por nombre…"
+            aria-label="Buscar producto"
+            className="h-12 pl-10 text-lg md:text-lg"
+            autoFocus
+          />
+        </div>
+
+        {frecuentes.length > 0 && (
+          <section aria-labelledby="titulo-frecuentes" className="space-y-2">
+            <h2 id="titulo-frecuentes" className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+              <Zap aria-hidden className="size-4" />
+              Frecuentes
+            </h2>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {frecuentes.map((producto) => (
+                <Button
+                  key={producto.id}
                   type="button"
+                  variant="outline"
                   onClick={() => agregar(producto)}
-                  aria-label={`Agregar ${producto.nombre}`}
-                  className="rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
+                  aria-label={`Frecuente: ${producto.nombre}`}
+                  className="h-auto min-h-14 flex-col items-start justify-center gap-0.5 py-2 text-left whitespace-normal"
                 >
-                  Agregar
-                </button>
-              </li>
-            ))}
-          </ul>
+                  <span className="line-clamp-2 font-medium">{producto.nombre}</span>
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {formatearSoles(producto.precioCentimos)}
+                    {sufijoPrecio(producto.unidad)}
+                  </span>
+                </Button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {resultados && resultados.length === 0 && <p className="text-muted-foreground">No se encontraron productos</p>}
+        {resultados && resultados.length > 0 && (
+          <Card className="py-0">
+            <ul aria-label="Resultados" className="divide-y">
+              {resultados.map((producto) => (
+                <li key={producto.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="font-medium">{producto.nombre}</p>
+                    <p className="text-sm text-muted-foreground">
+                      {formatearSoles(producto.precioCentimos)}
+                      {sufijoPrecio(producto.unidad)} · Stock: {formatearCantidad(producto.stockMilesimas, producto.unidad)}
+                    </p>
+                  </div>
+                  <Button type="button" onClick={() => agregar(producto)} aria-label={`Agregar ${producto.nombre}`}>
+                    <Plus aria-hidden />
+                    Agregar
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Card>
         )}
       </section>
 
-      <section aria-labelledby="titulo-carrito" className="space-y-4 rounded-2xl border border-stone-200 bg-white p-4">
-        <h2 id="titulo-carrito" className="text-lg font-semibold">
-          Carrito
-        </h2>
-        {lineas.length === 0 ? (
-          <p className="text-stone-600">El carrito está vacío.</p>
-        ) : (
-          <ul aria-label="Carrito" className="space-y-3">
-            {lineas.map(({ producto, cantidad }) => {
-              const subtotal = subtotalDe(producto.id);
-              return (
-                <li key={producto.id} data-testid="linea-carrito" className="rounded-lg border border-stone-200 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="font-medium">{producto.nombre}</p>
-                    <button
-                      type="button"
-                      onClick={() => quitar(producto.id)}
-                      aria-label={`Quitar ${producto.nombre}`}
-                      className="text-sm text-red-700 hover:underline"
-                    >
-                      Quitar
-                    </button>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 text-sm">
-                      <span>Cantidad</span>
-                      <input
-                        value={cantidad}
-                        onChange={(e) => cambiarCantidad(producto.id, e.target.value)}
-                        inputMode={producto.unidad === "kg" ? "decimal" : "numeric"}
-                        aria-label={`Cantidad de ${producto.nombre}`}
-                        className="w-24 rounded-lg border border-stone-300 px-2 py-1 text-right"
-                      />
-                      <span>{producto.unidad === "kg" ? "kg" : "u."}</span>
-                    </label>
-                    <span className="font-medium tabular-nums" data-testid="subtotal">
-                      {subtotal === undefined ? "—" : formatearSoles(subtotal)}
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+      <section id="carrito" aria-labelledby="titulo-carrito" className="scroll-mt-4 lg:sticky lg:top-4">
+      <Card>
+        <CardHeader>
+          <CardTitle id="titulo-carrito" className="flex items-center gap-2 text-lg font-semibold">
+            <ShoppingCart aria-hidden className="size-5" />
+            <h2>Carrito</h2>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {lineas.length === 0 ? (
+            <p className="text-muted-foreground">El carrito está vacío.</p>
+          ) : (
+            <ul aria-label="Carrito" className="space-y-3">
+              {lineas.map(({ producto, cantidad }) => {
+                const subtotal = subtotalDe(producto.id);
+                return (
+                  <li key={producto.id} data-testid="linea-carrito" className="rounded-lg border p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="pt-2 font-medium">{producto.nombre}</p>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => quitar(producto.id)}
+                        aria-label={`Quitar ${producto.nombre}`}
+                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 aria-hidden />
+                      </Button>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-2">
+                      <label className="flex items-center gap-2 text-sm">
+                        <span>Cantidad</span>
+                        <Input
+                          value={cantidad}
+                          onChange={(e) => cambiarCantidad(producto.id, e.target.value)}
+                          inputMode={producto.unidad === "kg" ? "decimal" : "numeric"}
+                          aria-label={`Cantidad de ${producto.nombre}`}
+                          className="w-24 text-right"
+                        />
+                        <span className="text-muted-foreground">{producto.unidad === "kg" ? "kg" : "u."}</span>
+                      </label>
+                      <span className="font-medium tabular-nums" data-testid="subtotal">
+                        {subtotal === undefined ? "—" : formatearSoles(subtotal)}
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
-        {errorCotizacion && <p className="text-sm text-red-700">{errorCotizacion}</p>}
+          {errorCotizacion && <p className="text-sm text-destructive">{errorCotizacion}</p>}
 
-        <div className="flex items-center justify-between border-t border-stone-200 pt-3 text-xl font-bold">
-          <span>Total</span>
-          <span data-testid="total" className="tabular-nums">
-            {cotizacion ? formatearSoles(cotizacion.totalCentimos) : formatearSoles(0)}
-          </span>
-        </div>
-
-        <fieldset>
-          <legend className="mb-2 text-sm font-medium">Método de pago</legend>
-          <div className="grid grid-cols-2 gap-2">
-            {METODOS_PAGO.map((m) => (
-              <label
-                key={m}
-                className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm ${
-                  metodo === m ? "border-emerald-700 bg-emerald-50 font-semibold" : "border-stone-300"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="metodo"
-                  value={m}
-                  checked={metodo === m}
-                  onChange={() => setMetodo(m)}
-                  className="sr-only"
-                />
-                {NOMBRES_METODO_PAGO[m]}
-              </label>
-            ))}
+          <div className="flex items-center justify-between border-t pt-3 text-xl font-bold">
+            <span>Total</span>
+            <span data-testid="total" className="tabular-nums">
+              {cotizacion ? formatearSoles(cotizacion.totalCentimos) : formatearSoles(0)}
+            </span>
           </div>
-        </fieldset>
 
-        {error && (
-          <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
-          </p>
-        )}
-        {exito && (
-          <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-            {exito}
-          </p>
-        )}
+          <fieldset>
+            <legend className="mb-2 text-sm font-medium">Método de pago</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {METODOS_PAGO.map((m) => (
+                <label
+                  key={m}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-input bg-card px-3 text-sm font-medium transition-colors hover:bg-muted",
+                    "has-focus-visible:ring-3 has-focus-visible:ring-ring/50",
+                    "has-checked:border-primary has-checked:bg-primary has-checked:text-primary-foreground has-checked:hover:bg-primary",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="metodo"
+                    value={m}
+                    checked={metodo === m}
+                    onChange={() => setMetodo(m)}
+                    className="sr-only"
+                  />
+                  {metodo === m && <Check aria-hidden className="size-4" />}
+                  {NOMBRES_METODO_PAGO[m]}
+                </label>
+              ))}
+            </div>
+          </fieldset>
 
-        <button
-          type="button"
-          onClick={cobrar}
-          disabled={cobrando || lineas.length === 0}
-          className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-lg font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
-        >
-          {cobrando ? "Cobrando…" : "Cobrar"}
-        </button>
+          {error && <MensajeError>{error}</MensajeError>}
+          {exito && <MensajeExito>{exito}</MensajeExito>}
+
+          <Button type="button" size="lg" onClick={cobrar} disabled={cobrando || lineas.length === 0} className="h-14 w-full text-lg font-bold">
+            {cobrando ? "Cobrando…" : "Cobrar"}
+          </Button>
+        </CardContent>
+      </Card>
       </section>
     </div>
   );

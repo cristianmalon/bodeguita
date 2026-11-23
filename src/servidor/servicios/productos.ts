@@ -4,6 +4,7 @@ import { asegurarRol, type Usuario } from "../auth/usuarios";
 import { esUnidad, parsearCantidad, type Unidad } from "../dominio/cantidades";
 import { parsearMonto } from "../dominio/dinero";
 import { ErrorNegocio } from "../dominio/errores";
+import { fechaLima, rangoUtcDelDiaLima, sumarDias } from "../dominio/fechas";
 import { escaparLike, normalizarBusqueda } from "../dominio/texto";
 
 /** Lo que ve la caja (vendedor y dueño): nunca incluye el costo. */
@@ -230,6 +231,34 @@ export function historialProducto(db: Db, usuario: Usuario, id: number): Movimie
         ORDER BY m.creado_en DESC, m.id DESC`,
     )
     .all(id) as MovimientoHistorial[];
+}
+
+/**
+ * Accesos rápidos de la caja: productos activos vendidos en más ventas durante los últimos
+ * `dias` días de Lima (incluido hoy). Sin costo. Lista vacía si no hubo ventas recientes.
+ */
+export function productosFrecuentesParaCaja(
+  db: Db,
+  usuario: Usuario,
+  opciones: { dias?: number; limite?: number; ahora?: Date } = {},
+): ProductoCaja[] {
+  asegurarRol(usuario, "dueno", "vendedor");
+  const dias = Math.min(Math.max(opciones.dias ?? 7, 1), 31);
+  const limite = Math.min(Math.max(opciones.limite ?? 6, 1), 12);
+  const desde = rangoUtcDelDiaLima(sumarDias(fechaLima(opciones.ahora ?? new Date()), -(dias - 1))).inicio;
+  return db
+    .prepare(
+      `SELECT p.id, p.nombre, p.unidad_medida AS unidad, p.precio_centimos AS precioCentimos,
+              p.stock_milesimas AS stockMilesimas
+         FROM venta_items vi
+         JOIN ventas v ON v.id = vi.venta_id
+         JOIN productos p ON p.id = vi.producto_id
+        WHERE v.creada_en >= ? AND p.activo = 1
+        GROUP BY p.id
+        ORDER BY COUNT(DISTINCT v.id) DESC, p.nombre_busqueda ASC
+        LIMIT ?`,
+    )
+    .all(desde, limite) as ProductoCaja[];
 }
 
 /** Búsqueda de la caja: solo activos, sin distinguir mayúsculas ni tildes, sin costo. */

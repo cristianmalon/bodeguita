@@ -1,5 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { MensajeExito } from "@/components/mensajes";
+import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { obtenerDb } from "@/servidor/db/conexion";
 import { formatearCantidad, milesimasATexto } from "@/servidor/dominio/cantidades";
 import { centimosATexto, formatearSoles } from "@/servidor/dominio/dinero";
@@ -8,10 +14,12 @@ import { historialProducto, obtenerProductoParaDueno } from "@/servidor/servicio
 import { exigirUsuarioPagina } from "@/servidor/web/sesion";
 import { SinPermiso } from "../../sin-permiso";
 import { ajustarStockAccion, editarProductoAccion } from "../acciones";
+import { BadgeStockBajo } from "../badge-stock-bajo";
 import { FormularioAjuste } from "../formulario-ajuste";
 import { FormularioProducto } from "../formulario-producto";
 
 const NOMBRE_TIPO = { inicial: "Stock inicial", venta: "Venta", ajuste: "Ajuste" } as const;
+const VARIANTE_TIPO = { inicial: "outline", venta: "secondary", ajuste: "default" } as const;
 
 export default async function PaginaProducto({
   params,
@@ -33,79 +41,94 @@ export default async function PaginaProducto({
 
   return (
     <div className="space-y-6">
-      <div>
-        <Link href="/productos" className="text-sm text-emerald-800 hover:underline">
-          ← Volver a productos
+      <div className="space-y-2">
+        <Link href="/productos" className={buttonVariants({ variant: "ghost", className: "-ml-3" })}>
+          <ArrowLeft aria-hidden />
+          Volver a productos
         </Link>
-        <h1 className="mt-2 text-xl font-semibold">{producto.nombre}</h1>
-        <p className="text-stone-600">
-          Stock actual: <strong data-testid="stock-actual">{formatearCantidad(producto.stockMilesimas, producto.unidad)}</strong>
-          {producto.stockBajo && (
-            <span className="ml-2 rounded-full bg-amber-200 px-2 py-0.5 text-xs font-semibold text-amber-900">Stock bajo</span>
-          )}
+        <h1 className="text-2xl font-semibold">{producto.nombre}</h1>
+        <p className="flex flex-wrap items-center gap-2 text-muted-foreground">
+          <span>
+            Stock actual:{" "}
+            <strong data-testid="stock-actual" className="text-foreground">
+              {formatearCantidad(producto.stockMilesimas, producto.unidad)}
+            </strong>
+          </span>
+          {producto.stockBajo && <BadgeStockBajo />}
+          {!producto.activo && <Badge variant="outline">Inactivo</Badge>}
         </p>
-        {creado && (
-          <p role="status" className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-            Producto creado.
-          </p>
-        )}
+        {creado && <MensajeExito>Producto creado.</MensajeExito>}
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-        <section className="rounded-xl border border-stone-200 bg-white p-4">
-          <h2 className="mb-3 font-semibold">Editar producto</h2>
-          <FormularioProducto
-            accion={editarProductoAccion.bind(null, producto.id)}
-            modo="editar"
-            valores={{
-              nombre: producto.nombre,
-              unidad: producto.unidad,
-              precio: centimosATexto(producto.precioCentimos),
-              costo: centimosATexto(producto.costoCentimos),
-              stockMinimo: milesimasATexto(producto.stockMinimoMilesimas, producto.unidad),
-              activo: producto.activo,
-            }}
-          />
-        </section>
-        <section className="rounded-xl border border-stone-200 bg-white p-4">
-          <h2 className="mb-3 font-semibold">Ajustar stock</h2>
-          <FormularioAjuste accion={ajustarStockAccion.bind(null, producto.id)} unidad={producto.unidad} />
-        </section>
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_360px]">
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h2>Editar producto</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <FormularioProducto
+              accion={editarProductoAccion.bind(null, producto.id)}
+              modo="editar"
+              valores={{
+                nombre: producto.nombre,
+                unidad: producto.unidad,
+                precio: centimosATexto(producto.precioCentimos),
+                costo: centimosATexto(producto.costoCentimos),
+                stockMinimo: milesimasATexto(producto.stockMinimoMilesimas, producto.unidad),
+                activo: producto.activo,
+              }}
+            />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h2>Ajustar stock</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <FormularioAjuste accion={ajustarStockAccion.bind(null, producto.id)} unidad={producto.unidad} />
+          </CardContent>
+        </Card>
       </div>
 
       <section className="space-y-2">
-        <h2 className="font-semibold">Historial de movimientos</h2>
-        <div className="overflow-x-auto rounded-xl border border-stone-200 bg-white">
-          <table className="w-full text-sm">
-            <thead className="bg-stone-100 text-left text-stone-600">
-              <tr>
-                <th className="px-3 py-2">Fecha y hora (Lima)</th>
-                <th className="px-3 py-2">Tipo</th>
-                <th className="px-3 py-2 text-right">Cantidad</th>
-                <th className="px-3 py-2">Motivo</th>
-                <th className="px-3 py-2">Usuario</th>
-              </tr>
-            </thead>
-            <tbody>
+        <h2 className="text-lg font-semibold">Historial de movimientos</h2>
+        <Card className="py-0">
+          <Table>
+            <TableHeader className="bg-muted">
+              <TableRow>
+                <TableHead className="px-3">Fecha y hora (Lima)</TableHead>
+                <TableHead className="px-3">Tipo</TableHead>
+                <TableHead className="px-3 text-right">Cantidad</TableHead>
+                <TableHead className="px-3">Motivo</TableHead>
+                <TableHead className="px-3">Usuario</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {historial.map((m) => (
-                <tr key={m.id} data-testid="movimiento" className="border-t border-stone-200">
-                  <td className="px-3 py-2 tabular-nums">{formatearFechaHoraLima(m.creadoEn)}</td>
-                  <td className="px-3 py-2">
-                    {NOMBRE_TIPO[m.tipo]}
-                    {m.ventaId ? ` #${m.ventaId}` : ""}
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums">
+                <TableRow key={m.id} data-testid="movimiento">
+                  <TableCell className="px-3 tabular-nums">{formatearFechaHoraLima(m.creadoEn)}</TableCell>
+                  <TableCell className="px-3">
+                    <Badge variant={VARIANTE_TIPO[m.tipo]}>
+                      {NOMBRE_TIPO[m.tipo]}
+                      {m.ventaId ? ` #${m.ventaId}` : ""}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="px-3 text-right tabular-nums">
                     {m.deltaMilesimas > 0 ? "+" : ""}
                     {formatearCantidad(m.deltaMilesimas, producto.unidad)}
-                  </td>
-                  <td className="px-3 py-2">{m.tipo === "venta" ? "" : m.motivo}</td>
-                  <td className="px-3 py-2">{m.usuario}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="px-3">{m.tipo === "venta" ? "" : m.motivo}</TableCell>
+                  <TableCell className="px-3">{m.usuario}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="text-xs text-stone-500">Precio actual: {formatearSoles(producto.precioCentimos)}</p>
+            </TableBody>
+          </Table>
+        </Card>
+        <p className="text-xs text-muted-foreground">Precio actual: {formatearSoles(producto.precioCentimos)}</p>
       </section>
     </div>
   );

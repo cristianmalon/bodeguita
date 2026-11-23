@@ -1,10 +1,10 @@
-# Spec Delta
+# inventario Specification
 
 ## Purpose
 
 Lleva el stock de cada producto, permite que el dueño lo corrija con un motivo y deja registro de cada movimiento (quién, cuándo y cuánto). También señala los productos con stock bajo.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Stock nunca negativo
 El stock de un producto MUST NOT quedar por debajo de cero por ninguna operación: venta, ajuste ni operaciones simultáneas.
@@ -54,12 +54,12 @@ El sistema MUST registrar cada cambio de stock como un movimiento con tipo (stoc
 - **ENTONCES** (THEN) ve los movimientos del más reciente al más antiguo, con tipo, cantidad, motivo, usuario y fecha y hora de Lima
 
 ### Requirement: Stock bajo
-Cada producto MUST tener un stock mínimo configurable. Un producto activo tiene stock bajo cuando su stock es menor o igual a su stock mínimo, y así se marca en la lista de productos.
+Cada producto MUST tener un stock mínimo configurable. Un producto activo tiene stock bajo cuando su stock es menor o igual a su stock mínimo, y así se marca en la lista de productos. La marca MUST incluir el texto "Stock bajo" y un ícono de aviso, no solo un color.
 
 #### Scenario: Producto en el mínimo
 - **DADO** (GIVEN) un producto con stock mínimo 5 y stock 5
 - **CUANDO** (WHEN) el dueño abre la lista de productos
-- **ENTONCES** (THEN) el producto aparece resaltado como "Stock bajo"
+- **ENTONCES** (THEN) la fila del producto aparece resaltada con una etiqueta que dice "Stock bajo" y un ícono de aviso
 
 #### Scenario: Producto sobre el mínimo
 - **DADO** (GIVEN) un producto con stock mínimo 5 y stock 6

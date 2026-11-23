@@ -58,18 +58,25 @@ Cada tarea está pensada para un bloque de 2 horas como máximo y dice cómo se 
 - [x] 9.2 Generar las ventas de los últimos 7 días con una semilla fija, usando el servicio de cobro, más algunos ajustes con motivo. Verificar que dos ejecuciones producen los mismos totales, que no hay stock negativo, que la prueba de consistencia 6.3 pasa sobre la base de datos sembrada y que el resumen de hoy muestra datos.
 - [x] 9.3 Documentar en `README.md` cómo instalar, configurar `.env.local` a partir de `.env.example`, migrar, sembrar, iniciar y correr las pruebas. Verificar siguiendo los pasos desde un clon limpio.
 
-## 10. Integración y seguridad
+## 10. Interfaz con shadcn/ui
 
-- [x] 10.1 Prueba E2E de acceso: con sesión de vendedor, invocar directamente las acciones de crear producto, editar precio y ajustar stock, y abrir `/productos`. Todas deben responder "No tienes permiso para esta acción" sin cambios en los datos. Verificar que la prueba pasa.
-- [x] 10.2 Prueba E2E de filtración: con sesión de vendedor, recorrer la caja y el resumen capturando las respuestas de red y verificar que ninguna contiene las claves `costo` ni `ganancia`. Verificar que la prueba pasa.
-- [x] 10.3 Revisión de seguridad: (a) cada server action y cada página de `(app)` llama a `requerirSesion` o `requerirRol` al inicio; (b) ningún Client Component recibe filas completas de la base de datos; (c) el cobro no usa precios, totales ni rol enviados por el cliente; (d) las consultas SQL usan parámetros y nunca concatenación; (e) la cookie es `httpOnly` y `sameSite`, y la base de datos guarda el HMAC del token y no el token; (f) no hay claves, tokens ni datos reales en archivos versionados ni en logs (`git grep` de patrones de secreto); (g) `.env*.local` y `data/*.db*` quedan fuera de git. Verificar dejando el checklist completo con hallazgos y correcciones anotados en esta tarea.
+- [x] 10.1 Inicializar shadcn/ui (`shadcn@4.23.0 init` y `add button card input table badge`) y definir el tema con `--primary` en el verde de marca y los tokens `--warning*` y `--success*`, más controles de 44 px y la variante `warning` del Badge (design.md D12). Verificar que no quedan colores sueltos de Tailwind fuera de `components/ui` y que `npm run build` termina sin errores.
+- [x] 10.2 Implementar `productosFrecuentesParaCaja` (hasta 6, ventas distintas en los últimos 7 días de Lima, solo activos, sin costo) y pasarlos a la caja, ocultando la sección si la lista está vacía. Verificar con pruebas unitarias los escenarios de "Productos frecuentes en la caja" de la spec `caja-ventas`.
+- [x] 10.3 Rediseñar Caja, Productos, Resumen y login con Button, Card, Input, Table y Badge, conservando nombres accesibles y `data-testid`. El método de pago elegido se marca con radio nativo, relleno y ✓, y el stock bajo con un Badge con texto e ícono. Verificar que las 21 pruebas E2E pasan sin cambios.
+- [x] 10.4 Revisar el diseño en celular (390 px) y escritorio (1280 px). Verificar con un script de Playwright que la página no se desplaza horizontalmente y que en la caja no hay botones ni opciones de pago de menos de 44 px.
+
+## 11. Integración y seguridad
+
+- [x] 11.1 Prueba E2E de acceso: con sesión de vendedor, invocar directamente las acciones de crear producto, editar precio y ajustar stock, y abrir `/productos`. Todas deben responder "No tienes permiso para esta acción" sin cambios en los datos. Verificar que la prueba pasa.
+- [x] 11.2 Prueba E2E de filtración: con sesión de vendedor, recorrer la caja y el resumen capturando las respuestas de red y verificar que ninguna contiene las claves `costo` ni `ganancia`. Verificar que la prueba pasa.
+- [x] 11.3 Revisión de seguridad: (a) cada server action y cada página de `(app)` llama a `requerirSesion` o `requerirRol` al inicio; (b) ningún Client Component recibe filas completas de la base de datos; (c) el cobro no usa precios, totales ni rol enviados por el cliente; (d) las consultas SQL usan parámetros y nunca concatenación; (e) la cookie es `httpOnly` y `sameSite`, y la base de datos guarda el HMAC del token y no el token; (f) no hay claves, tokens ni datos reales en archivos versionados ni en logs (`git grep` de patrones de secreto); (g) `.env*.local` y `data/*.db*` quedan fuera de git. Verificar dejando el checklist completo con hallazgos y correcciones anotados en esta tarea.
 
 ## Notas de implementación
 
 - 2.2: las migraciones se definen como texto SQL dentro de `src/servidor/db/migraciones.ts` (no en archivos `.sql` sueltos) para que viajen en el bundle del servidor de Next.js. Se mantiene la tabla `migraciones` y el comando `npm run db:migrar`.
-- 10.3, resultado de la revisión de seguridad:
+- 11.3, resultado de la revisión de seguridad:
   - (a) Las 6 server actions de caja y productos pasan por `ejecutarAccion` con rol explícito. `iniciarSesion` es pública por diseño y `cerrarSesion` solo invalida la cookie propia. Las 6 páginas llaman a `exigirUsuarioPagina` y las de productos además comprueban el rol de dueño.
-  - (b) La caja solo recibe `ProductoCaja` (sin costo). El resumen se renderiza íntegro en el servidor. Los formularios del dueño reciben solo textos ya formateados.
+  - (b) La caja solo recibe `ProductoCaja` (sin costo), tanto en la búsqueda como en los frecuentes; una prueba unitaria verifica las claves exactas de cada frecuente. El resumen se renderiza íntegro en el servidor. Los formularios del dueño reciben solo textos ya formateados.
   - (c) El cobro solo lee clave, método y líneas (producto y cantidad); hay pruebas unitarias y E2E para precios alterados y reenvíos.
   - (d) No hay SQL con interpolación en `src/` ni en `scripts/`.
   - (e) La cookie es `httpOnly`, `sameSite=lax` y `secure` en producción. La base guarda el HMAC-SHA256 del token.
