@@ -32,7 +32,7 @@ Estado actual que condiciona el diseño:
 **Tabla `clientes`:**
 
 ```
-clientes (id, nombre, nombre_busqueda, documento NULL UNIQUE,
+clientes (id, nombre, nombre_busqueda, documento NULL UNIQUE, clave_alta NULL UNIQUE,
           es_generico CHECK IN (0,1), creado_por NULL REFERENCES usuarios(id), creado_en)
   CHECK (documento IS NULL OR (length(documento) IN (8, 11) AND documento NOT GLOB '*[^0-9]*'))
   CHECK (es_generico = 0 OR documento IS NULL)
@@ -83,8 +83,10 @@ El cliente envía solo la clave, el método, `clienteId`, el comprobante y las l
 ### D4. Servicio y acciones de clientes
 
 - `servicios/clientes.ts`:
-  - `crearCliente(db, usuario, { nombre, documento })`: exige el rol de dueño o vendedor. Valida nombre y documento, rechaza "cliente varios" (normalizado) y traduce `SQLITE_CONSTRAINT_UNIQUE` al mensaje "Ya existe un cliente con ese documento".
-  - `buscarClientes(db, usuario, texto)`: busca por `nombre_busqueda LIKE` con `escaparLike`, o por documento que empiece con el texto (`LIKE 'texto%'` si el texto son solo dígitos). Siempre incluye "Cliente varios" primero cuando la búsqueda está vacía. Devuelve como máximo 10 resultados.
+  - `crearCliente(db, usuario, { nombre, documento, claveAlta })`: exige el rol de dueño o vendedor. Valida el documento sobre el texto recibido, sin recortar espacios ni quitar guiones, con `^(\d{8}|\d{11})$`. Rechaza "cliente varios" (normalizado) y traduce `SQLITE_CONSTRAINT_UNIQUE` del documento al mensaje "Ya existe un cliente con ese documento".
+    - **Doble clic:** el formulario genera un UUID (`claveAlta`) al abrirse. Si ya existe un cliente con esa clave, se devuelve ese cliente en lugar de crear otro, dentro de una transacción `IMMEDIATE`.
+  - `buscarClientes(db, usuario, texto)`: busca por `nombre_busqueda LIKE` con `escaparLike`, o por documento **exacto** si el texto tiene 8 u 11 dígitos. Siempre incluye "Cliente varios" primero cuando la búsqueda está vacía y devuelve como máximo 10 resultados.
+    - **Documento enmascarado:** si la sesión es de vendedor, el servidor reemplaza el documento por su versión enmascarada antes de responder (`enmascararDocumento`: "DNI ••••0001" o "RUC ••••0001", con solo los 4 últimos dígitos). El documento completo nunca llega a su navegador. `crearCliente` responde igual.
 - `caja/acciones.ts` suma `buscarClientesAccion` y `crearClienteAccion`. Las dos pasan por `ejecutarAccion(["dueno", "vendedor"], …)`.
 
 ### D5. Código de barras
@@ -104,18 +106,22 @@ El cliente envía solo la clave, el método, `clienteId`, el comprobante y las l
 
 - Una `ref` al `Input` de búsqueda. Después de agregar desde "Agregar", un frecuente o un escaneo, el foco vuelve al buscador con `ref.current.focus()`.
 - `onKeyDown` en el buscador: con Enter y un texto que cumple `^\d{8,14}$`, se llama a `buscarPorCodigoAccion`, se limpia el texto y se cancela la búsqueda por nombre pendiente. Con otro texto, Enter no hace nada.
-- **Producto por kg:** aparece un panel en línea, "Kilos de X", con un `Input` que recibe el foco, y los botones "Agregar" y "Cancelar". Al confirmar se agrega la línea con esa cantidad, validada como hoy por el servidor en la cotización, y el foco vuelve al buscador.
+- **Producto por kg:** aparece un panel en línea, "Kilos de X", con un `Input` que recibe el foco, y los botones "Agregar" y "Cancelar".
+  - Al confirmar, los kilos se validan con `parsearCantidad` (más que 0 y hasta 3 decimales). Si no son válidos, el panel sigue abierto con el error.
+  - Si el producto ya está en el carrito, los kilos se **suman** a su línea; si no, se crea la línea. Luego el foco vuelve al buscador. "Cancelar" cierra sin agregar.
+  - Con el panel abierto, un Enter cuyo texto en el campo de kilos cumple `^\d{8,14}$` se trata como un escaneo: se cancela el panel y se procesa ese código.
 - **Código no registrado:** se muestra con `MensajeError`. Si `puedeRegistrar` es verdadero, se agrega un enlace con estilo de botón, "Registrar producto con este código", hacia `/productos/nuevo?codigo=…`.
 - **Frecuentes:** se renderizan solo si `busqueda.trim() === ""` y en `grid-cols-3` en todos los anchos. En celular, el texto se ajusta en dos líneas (`line-clamp-2`).
 
 ### D7. Barra inferior y hoja de cobro
 
-- **Barra:** fija abajo en todos los anchos, con `data-testid="total"`, que es el único `total` de la página, y el botón "Cobrar" (deshabilitado si no hay líneas). La tarjeta del carrito conserva las líneas y los subtotales, pero ya no el total, el método ni "Cobrar". El contenido de la caja suma un margen inferior para no quedar tapado por la barra.
+- **Barra:** fija abajo en todos los anchos y visible siempre, también con el carrito vacío ("S/ 0,00"). Lleva `data-testid="total"`, que es el único `total` de la página, y el botón "Cobrar", deshabilitado si no hay líneas. La tarjeta del carrito conserva las líneas y los subtotales, pero ya no el total, el método ni "Cobrar". El contenido de la caja suma un margen inferior para no quedar tapado por la barra.
 - **Hoja:** `Sheet` de shadcn/ui, que se instala con `npx shadcn@4.23.0 add sheet` y usa el diálogo de Base UI. Atrapa el foco y se cierra con Esc. Sale desde abajo en celular y desde la derecha desde `lg`. Contiene, en orden:
   1. **Cliente:** un `Input` "Buscar cliente" y los resultados como grupo de radios con nombre y documento. Debajo, "Agregar cliente" despliega un formulario (Nombre, Documento opcional, Guardar). Al guardar, el cliente nuevo queda seleccionado.
   2. **Comprobante:** grupo de radios "Boleta" (por defecto) y "Factura". Si se elige Factura con un cliente sin RUC, se avisa en línea, pero la decisión final la toma el servidor.
   3. **Método de pago:** grupo de radios en una fila (`grid-cols-3`), con "Efectivo" marcado por defecto. Conserva el estilo actual: radio nativo, relleno `bg-primary` y ✓.
   4. **Total** (`data-testid="total-cobro"`), los errores con `MensajeError` y el botón "Confirmar cobro", deshabilitado mientras se procesa.
+- **Escaneo con la hoja abierta:** como la hoja atrapa el foco, el buscador no recibe teclas. Ningún campo de la hoja procesa códigos de barras, así que el escaneo se ignora y el carrito no cambia.
 - Lo elegido en la hoja vive en el estado del componente de la caja, así que cerrar y abrir la hoja lo conserva. Tras una venta exitosa se reinician el cliente ("Cliente varios"), el comprobante (Boleta), el método (Efectivo) y la clave de cobro, y la hoja se cierra.
 
 **Alternativas descartadas:**
@@ -166,7 +172,7 @@ El cliente envía solo la clave, el método, `clienteId`, el comprobante y las l
 - **[Un escaneo mientras el foco está en otro campo]** (por ejemplo, la cantidad de una línea) → Los dígitos irían a ese campo. Se mitiga devolviendo el foco al buscador después de cada acción de agregar. Editar cantidades a mano sigue siendo posible.
 - **[Cambio de huella]** → Un carrito armado antes de actualizar y reenviado después generaría otra huella. Como la app corre en local y se actualiza con la caja cerrada, se acepta.
 - **[Las E2E dependen de nombres que cambian]** ("Cobrar" → "Confirmar cobro", "Yape" → "Yape / Plin") → Se actualizan en el mismo grupo de tareas que la interfaz, y `CLAUDE.md` se corrige.
-- **[El documento del cliente es un dato personal]** → No se registra en los logs (D8). Solo se envía al navegador dentro de los resultados del selector, que el vendedor necesita para elegir al cliente, y nunca a las respuestas del resumen.
+- **[El documento del cliente es un dato personal]** → No se registra en los logs (D8). Al vendedor solo le llega enmascarado (D4) y la búsqueda por documento exige el número completo, así que no puede recorrer documentos por prefijo. Nunca aparece en las respuestas del resumen.
 
 ## Plan de migración
 

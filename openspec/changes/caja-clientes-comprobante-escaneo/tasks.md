@@ -11,7 +11,7 @@ Cada tarea está pensada para un bloque de 2 horas como máximo y dice cómo se 
 
 ## 2. Clientes
 
-- [ ] 2.1 Implementar `servicios/clientes.ts` con `crearCliente` y `buscarClientes` (D4): formato de DNI y RUC, documento único, nombre reservado y búsqueda por nombre sin tildes o por el inicio del documento. Verificar con pruebas unitarias todos los escenarios de la spec `clientes`, salvo los de la hoja de cobro.
+- [ ] 2.1 Implementar `servicios/clientes.ts` con `crearCliente` y `buscarClientes` (D4): formato de DNI y RUC sin recortar espacios ni guiones, documento único, nombre reservado, `claveAlta` idempotente, búsqueda por nombre sin tildes o por documento completo, y documento enmascarado para el vendedor. Verificar con pruebas unitarias todos los escenarios de la spec `clientes`, salvo los de la hoja de cobro, incluidos el RUC de 10 y 12 dígitos, los espacios y guiones, la repetición de la misma `claveAlta` (un solo cliente) y que la respuesta al vendedor no contiene el documento completo.
 - [ ] 2.2 Cambiar `ejecutarAccion` para que registre solo la acción, `error.name` y `error.code` (D8). Verificar con una prueba que captura `console.error` y provoca un fallo al crear el cliente "Rosa Inventada" (DNI "00000001"): el log no contiene ni el nombre ni el documento.
 - [ ] 2.3 Agregar `buscarClientesAccion` y `crearClienteAccion` en `caja/acciones.ts` con `ejecutarAccion(["dueno", "vendedor"], …)`. Verificar con una prueba unitaria del servicio que sin usuario se rechaza, y con `npx tsc --noEmit`.
 
@@ -29,12 +29,13 @@ Cada tarea está pensada para un bloque de 2 horas como máximo y dice cómo se 
 
 - [ ] 5.1 Ocultar los frecuentes mientras el buscador tiene texto y mostrarlos en 3 columnas (D6). Verificar con una E2E que la sección desaparece al escribir "arroz" y vuelve al borrar, y que a 390 px los 6 accesos ocupan 2 filas de 3.
 - [ ] 5.2 Implementar el escaneo: Enter con un código de 8 a 14 dígitos, `buscarPorCodigoAccion`, un producto por unidad (repetir suma 1), el panel "Kilos de X" para kg, los mensajes de no registrado e inactivo, y la vuelta del foco al buscador después de cada acción de agregar (D6). Verificar con E2E: escanear dos veces un producto por unidad (cantidad 2 y el buscador vacío y enfocado), un producto por kg con "0,750", y "arroz" + Enter que no agrega nada.
+- [ ] 5.4 Completar el panel de kilos (D6): validar más que 0 y hasta 3 decimales, sumar a la línea existente, "Cancelar", y Enter con un código válido que cancela el panel y procesa el código nuevo. Verificar con E2E los escenarios de "Kilos al escanear un producto por kg" (suma a 0,750 kg, cancelar, "0" y "0,2505" rechazados, y un código nuevo con el panel abierto).
 - [ ] 5.3 Mostrar al dueño el botón "Registrar producto con este código" que lleva a `/productos/nuevo?codigo=…`. Verificar con E2E que el vendedor ve solo el mensaje y que el dueño, al pulsar el botón, llega al formulario con el código escrito.
 
 ## 6. Caja: barra inferior y hoja de cobro
 
-- [ ] 6.1 Instalar `Sheet` (`npx shadcn@4.23.0 add sheet`), crear la barra inferior con el total y "Cobrar" (sin "Ir al carrito") y sacar del carrito el total, el método y "Cobrar" (D7). Verificar con `npx tsc --noEmit`, con `npm run build` y revisando que la página no se desplaza horizontalmente a 390 px.
-- [ ] 6.2 Construir la hoja de cobro: cliente con búsqueda y "Agregar cliente", comprobante, métodos en una fila con Efectivo por defecto, total, errores y "Confirmar cobro". Conservar lo elegido al cerrar y reiniciarlo tras la venta. Verificar con E2E la apertura y el cierre sin cobrar (Tarjeta se conserva), una factura sin RUC rechazada y una factura con un cliente con RUC creado desde la hoja.
+- [ ] 6.1 Instalar `Sheet` (`npx shadcn@4.23.0 add sheet`), crear la barra inferior con el total y "Cobrar" (sin "Ir al carrito"), visible también con el carrito vacío, y sacar del carrito el total, el método y "Cobrar" (D7). Verificar con `npx tsc --noEmit`, con `npm run build`, con una E2E que ve la barra en "S/ 0,00" con "Cobrar" deshabilitado, y revisando que la página no se desplaza horizontalmente a 390 px.
+- [ ] 6.2 Construir la hoja de cobro: cliente con búsqueda y "Agregar cliente", comprobante, métodos en una fila con Efectivo por defecto, total, errores y "Confirmar cobro". Conservar lo elegido al cerrar y reiniciarlo tras la venta. Verificar con E2E la apertura y el cierre sin cobrar (Tarjeta se conserva), una factura sin RUC rechazada, Factura y luego un cliente sin RUC (aviso y sin venta), una factura con un cliente con RUC creado desde la hoja, el doble clic en "Guardar" del cliente (uno solo), el documento enmascarado para el vendedor y un escaneo con la hoja abierta que se ignora.
 - [ ] 6.3 Actualizar las E2E existentes al flujo nuevo: en `caja.spec.ts`, el cobro completo (sin el paso "Elige un método de pago" en la interfaz), el doble clic sobre "Confirmar cobro", el reenvío de la petición y el reintento por stock; en `caja-frecuentes-pago.spec.ts`, el método con Efectivo marcado al inicio; en `seguridad.spec.ts`, la prueba de filtración, revisando también que las respuestas del resumen no traen documentos de clientes. Verificar que `npx playwright test` pasa completo.
 
 ## 7. Resumen, datos de ejemplo y documentación
@@ -51,7 +52,7 @@ Cada tarea está pensada para un bloque de 2 horas como máximo y dice cómo se 
   - (c) `puedeRegistrar` sale de la sesión;
   - (d) toda la SQL nueva usa parámetros y `escaparLike`;
   - (e) los logs no tienen nombres ni documentos de clientes (2.2);
-  - (f) ni `ProductoCaja` ni las respuestas del resumen traen costo, ganancia ni documentos de clientes;
+  - (f) ni `ProductoCaja` ni las respuestas del resumen traen costo, ganancia ni documentos de clientes, y al vendedor el documento solo le llega enmascarado;
   - (g) los datos de ejemplo usan solo códigos y documentos ficticios, y no hay claves ni `.env*` en el diff.
   
   Verificar dejando anotados en esta tarea los hallazgos y sus correcciones, y con `npm test` y `npx playwright test` pasando.

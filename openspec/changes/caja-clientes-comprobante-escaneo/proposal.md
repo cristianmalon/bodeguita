@@ -46,6 +46,9 @@ Además, para este cambio:
 - Cálculo o desglose de IGV.
 - Edición y baja de clientes, y validación del DNI o RUC contra fuentes externas, como su dígito verificador o un padrón.
 - Registrar datos personales de clientes (nombre o documento) en los logs.
+- Equiparar códigos de barras con ceros a la izquierda (por ejemplo, UPC-A de 12 dígitos y EAN-13 con un 0 delante): se comparan tal cual.
+- Etiquetas de balanza con el peso o el precio dentro del código de barras.
+- Impedir nombres de cliente duplicados sin documento: se permiten.
 
 ## Impacto
 
@@ -68,6 +71,6 @@ Además, para este cambio:
   - `tests/e2e/caja-frecuentes-pago.spec.ts`:
     - "el método elegido se anuncia como marcado…": ahora hay 3 métodos con Efectivo marcado al inicio, y "Yape" pasa a ser "Yape / Plin".
     - "agregar desde frecuentes…": la sección se oculta al buscar, así que al volver a "Agregar" debe seguir funcionando el flujo con búsqueda.
-  - `tests/e2e/seguridad.spec.ts`: en "ninguna respuesta para el vendedor contiene costos ni ganancias", cambian "Tarjeta" y "Cobrar"; además, la revisión de red debe confirmar que tampoco se filtra el documento de clientes ajenos al vendedor.
+  - `tests/e2e/seguridad.spec.ts`: en "ninguna respuesta para el vendedor contiene costos ni ganancias", cambian "Tarjeta" y "Cobrar"; además, la revisión de red debe confirmar que al vendedor el documento de los clientes solo le llega enmascarado (por ejemplo "DNI ••••0001"), nunca completo.
   - `tests/e2e/resumen.spec.ts`: "el dueño ve indicadores y ganancia" usa `metodo-yape` y `metodo-plin`, que pasan a ser `metodo-billetera`.
 - **Documentación:** `CLAUDE.md` debe actualizar los nombres accesibles de los que dependen las E2E, como "Confirmar cobro" y "Yape / Plin".

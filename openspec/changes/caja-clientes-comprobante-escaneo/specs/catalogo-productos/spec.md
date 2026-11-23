@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Código de barras del producto
-Cada producto MUST poder tener un código de barras opcional, de solo dígitos y entre 8 y 14 caracteres, único entre todos los productos, activos o no. Solo el dueño puede escribirlo o cambiarlo, al crear o al editar el producto. Dejarlo vacío quita el código. El vendedor nunca lo modifica.
+Cada producto MUST poder tener un código de barras opcional, de solo dígitos y entre 8 y 14 caracteres, único entre todos los productos, activos o no, y comparado tal cual (sin equiparar ceros a la izquierda). Solo el dueño puede escribirlo o cambiarlo, al crear o al editar el producto. Dejarlo vacío quita el código. El vendedor nunca lo modifica.
 
 #### Scenario: Crear producto con código
 - **DADO** (GIVEN) un usuario con sesión de dueño

@@ -144,12 +144,22 @@ El sistema MUST registrar como máximo una venta por carrito, aunque el cobro ll
 ## ADDED Requirements
 
 ### Requirement: Hoja de cobro
-La caja MUST mostrar una barra inferior con solo el total del carrito y un botón "Cobrar", deshabilitado si el carrito está vacío. "Cobrar" abre una hoja de cobro con cliente, comprobante y método de pago, el total y el botón "Confirmar cobro", que es el único que registra la venta. Cerrar la hoja no registra nada y conserva lo elegido.
+La caja MUST mostrar siempre una barra inferior con solo el total del carrito y un botón "Cobrar"; con el carrito vacío muestra S/ 0,00 y "Cobrar" deshabilitado. "Cobrar" abre una hoja de cobro con cliente, comprobante y método de pago, el total y el botón "Confirmar cobro", que es el único que registra la venta. Cerrar la hoja no registra nada y conserva lo elegido.
 
 #### Scenario: Barra inferior
 - **DADO** (GIVEN) un carrito con productos por S/ 8,93
 - **CUANDO** (WHEN) el vendedor mira la caja en un celular o en una computadora
 - **ENTONCES** (THEN) la barra inferior muestra "S/ 8,93" y el botón "Cobrar", y no muestra "Ir al carrito"
+
+#### Scenario: Barra con el carrito vacío
+- **DADO** (GIVEN) un carrito vacío
+- **CUANDO** (WHEN) el vendedor abre la caja
+- **ENTONCES** (THEN) la barra inferior se muestra con "S/ 0,00" y el botón "Cobrar" deshabilitado
+
+#### Scenario: Escanear con la hoja de cobro abierta
+- **DADO** (GIVEN) la hoja de cobro abierta y "Gaseosa Inventada 500 ml" con código "2000000000015"
+- **CUANDO** (WHEN) el vendedor escanea "2000000000015"
+- **ENTONCES** (THEN) el escaneo se ignora: el carrito no cambia y no se registra ninguna venta
 
 #### Scenario: Abrir y cerrar la hoja sin cobrar
 - **DADO** (GIVEN) un carrito con productos
@@ -169,6 +179,12 @@ Cada venta MUST tener un tipo de comprobante, Boleta (por defecto) o Factura, y 
 - **DADO** (GIVEN) la hoja de cobro con el cliente "Rosa Inventada" (DNI "00000001")
 - **CUANDO** (WHEN) el vendedor elige Factura y pulsa "Confirmar cobro"
 - **ENTONCES** (THEN) la venta no se registra y se muestra "La factura requiere un cliente con RUC"
+
+#### Scenario: Factura y luego un cliente sin RUC
+- **DADO** (GIVEN) la hoja de cobro con Factura elegida y el cliente "Bodega Inventada SAC" (RUC "20000000001")
+- **CUANDO** (WHEN) el vendedor cambia el cliente a "Rosa Inventada" (DNI "00000001")
+- **ENTONCES** (THEN) la hoja avisa "La factura requiere un cliente con RUC"
+- **Y** (AND) al pulsar "Confirmar cobro" la venta no se registra
 
 #### Scenario: Factura con RUC
 - **DADO** (GIVEN) la hoja de cobro con el cliente "Bodega Inventada SAC" (RUC "20000000001")
@@ -225,3 +241,26 @@ El campo de búsqueda de la caja MUST conservar el foco después de agregar un p
 - **DADO** (GIVEN) el buscador con el texto "arroz"
 - **CUANDO** (WHEN) el vendedor pulsa Enter
 - **ENTONCES** (THEN) no se agrega nada y se siguen mostrando los resultados de búsqueda
+
+### Requirement: Kilos al escanear un producto por kg
+El panel "Kilos de X" MUST aceptar cantidades mayores que cero y con hasta 3 decimales. Si el producto ya está en el carrito, los kilos se suman a su línea. Cancelar el panel no agrega nada. Con el panel abierto, un Enter con un código válido cancela el panel y procesa el código nuevo. Al cerrarse el panel, el foco vuelve al buscador.
+
+#### Scenario: Suma a la línea existente
+- **DADO** (GIVEN) una línea de 0,500 kg de "Pollo Inventado" (código "2000000000022")
+- **CUANDO** (WHEN) el vendedor escanea ese código y escribe "0,250"
+- **ENTONCES** (THEN) la misma línea pasa a 0,750 kg
+
+#### Scenario: Cancelar el panel de kilos
+- **DADO** (GIVEN) el panel "Kilos de Pollo Inventado" abierto tras un escaneo
+- **CUANDO** (WHEN) el vendedor pulsa "Cancelar"
+- **ENTONCES** (THEN) el carrito no cambia y el foco vuelve al buscador
+
+#### Scenario: Kilos inválidos
+- **DADO** (GIVEN) el panel "Kilos de Pollo Inventado" abierto
+- **CUANDO** (WHEN) el vendedor escribe "0" o "0,2505" y confirma
+- **ENTONCES** (THEN) no se agrega la línea, el panel sigue abierto y se muestra el error de cantidad correspondiente
+
+#### Scenario: Nuevo código con el panel abierto
+- **DADO** (GIVEN) el panel "Kilos de Pollo Inventado" abierto y "Gaseosa Inventada 500 ml" con código "2000000000015"
+- **CUANDO** (WHEN) el lector escribe "2000000000015" y Enter
+- **ENTONCES** (THEN) el panel de kilos se cancela sin agregar pollo y el carrito suma 1 "Gaseosa Inventada 500 ml"
