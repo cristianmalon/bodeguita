@@ -1,0 +1,126 @@
+import { expect, test, type Page } from "@playwright/test";
+import { alerta, buscarEnCaja, crearProductoUI, nombreUnico, paginaCon } from "./ayuda";
+
+async function agregarAlCarrito(page: Page, nombre: string) {
+  await buscarEnCaja(page, nombre);
+  await page.getByRole("button", { name: `Agregar ${nombre}` }).click();
+}
+
+async function stockEnCaja(page: Page, nombre: string) {
+  await buscarEnCaja(page, "");
+  await buscarEnCaja(page, nombre);
+  return page.getByRole("list", { name: "Resultados" }).getByRole("listitem").filter({ hasText: nombre });
+}
+
+test.describe("caja", () => {
+  test("cobro completo con total del servidor", async ({ browser }) => {
+    const dueno = await paginaCon(browser, "dueno");
+    const gaseosa = nombreUnico("Gaseosa Inventada");
+    const pollo = nombreUnico("Pollo Inventado");
+    await crearProductoUI(dueno, { nombre: gaseosa, precio: "2,50", stockInicial: "10" });
+    await crearProductoUI(dueno, { nombre: pollo, unidad: "kg", precio: "11,90", stockInicial: "5" });
+
+    const caja = await paginaCon(browser, "vendedor");
+    await agregarAlCarrito(caja, gaseosa);
+    await agregarAlCarrito(caja, gaseosa);
+    await agregarAlCarrito(caja, pollo);
+    await caja.getByLabel(`Cantidad de ${pollo}`).fill("0,750");
+
+    await expect(caja.getByTestId("linea-carrito")).toHaveCount(2);
+    await expect(caja.getByLabel(`Cantidad de ${gaseosa}`)).toHaveValue("2");
+    await expect(caja.getByTestId("total")).toHaveText("S/ 13,93"); // 5,00 + 8,93
+
+    await caja.getByRole("button", { name: `Quitar ${gaseosa}` }).click();
+    await expect(caja.getByTestId("total")).toHaveText("S/ 8,93");
+
+    await caja.getByRole("button", { name: "Cobrar" }).click();
+    await expect(alerta(caja)).toHaveText("Elige un método de pago");
+
+    await caja.getByText("Yape", { exact: true }).click();
+    await caja.getByRole("button", { name: "Cobrar" }).click();
+    await expect(caja.getByRole("status")).toHaveText("Venta registrada: S/ 8,93");
+    await expect(caja.getByTestId("linea-carrito")).toHaveCount(0);
+    await expect(await stockEnCaja(caja, pollo)).toContainText("Stock: 4,250 kg");
+  });
+
+  test("doble clic en Cobrar registra una sola venta", async ({ browser }) => {
+    const dueno = await paginaCon(browser, "dueno");
+    const nombre = nombreUnico("Galleta Inventada");
+    await crearProductoUI(dueno, { nombre, precio: "0,80", stockInicial: "10" });
+
+    const caja = await paginaCon(browser, "vendedor");
+    await agregarAlCarrito(caja, nombre);
+    await caja.getByLabel(`Cantidad de ${nombre}`).fill("3");
+    await caja.getByText("Efectivo", { exact: true }).click();
+    await expect(caja.getByTestId("total")).toHaveText("S/ 2,40");
+    await caja.getByRole("button", { name: "Cobrar" }).dblclick();
+    await expect(caja.getByRole("status")).toHaveText("Venta registrada: S/ 2,40");
+    await expect(await stockEnCaja(caja, nombre)).toContainText("Stock: 7");
+
+    await dueno.reload();
+    await expect(dueno.getByTestId("movimiento").filter({ hasText: /Venta #[0-9]+/ })).toHaveCount(1);
+  });
+
+  test("la misma clave reenviada varias veces registra una sola venta", async ({ browser }) => {
+    const dueno = await paginaCon(browser, "dueno");
+    const nombre = nombreUnico("Agua Inventada");
+    await crearProductoUI(dueno, { nombre, precio: "1,50", stockInicial: "10" });
+
+    const caja = await paginaCon(browser, "vendedor");
+    await agregarAlCarrito(caja, nombre);
+    await caja.getByText("Plin", { exact: true }).click();
+
+    // Captura la petición real de cobro y la reenvía 3 veces más desde el navegador.
+    const peticion = caja.waitForRequest((r) => r.method() === "POST" && !!r.headers()["next-action"] && (r.postData() ?? "").includes("claveCobro"));
+    await caja.getByRole("button", { name: "Cobrar" }).click();
+    const original = await peticion;
+    await expect(caja.getByRole("status")).toHaveText("Venta registrada: S/ 1,50");
+    const encabezados = original.headers();
+    const cuerpo = original.postData()!;
+    const respuestas = await caja.evaluate(
+      async ({ url, encabezados, cuerpo }) =>
+        Promise.all(
+          [1, 2, 3].map(async () => (await fetch(url, { method: "POST", headers: encabezados, body: cuerpo })).text()),
+        ),
+      { url: original.url(), encabezados: { "next-action": encabezados["next-action"], "content-type": encabezados["content-type"], accept: "text/x-component" }, cuerpo },
+    );
+    for (const texto of respuestas) expect(texto).toContain('"repetida":true');
+
+    await dueno.reload();
+    await expect(dueno.getByTestId("stock-actual")).toHaveText("9");
+    await expect(dueno.getByTestId("movimiento").filter({ hasText: /Venta #[0-9]+/ })).toHaveCount(1);
+  });
+
+  test("stock insuficiente por kg: se bloquea, el dueño ajusta y se reintenta", async ({ browser }) => {
+    const dueno = await paginaCon(browser, "dueno");
+    const nombre = nombreUnico("Pollo Inventado");
+    await crearProductoUI(dueno, { nombre, unidad: "kg", precio: "11,90", stockInicial: "0,480" });
+
+    const caja = await paginaCon(browser, "vendedor");
+    await agregarAlCarrito(caja, nombre);
+    await caja.getByLabel(`Cantidad de ${nombre}`).fill("0,500");
+    await caja.getByText("Efectivo", { exact: true }).click();
+    await caja.getByRole("button", { name: "Cobrar" }).click();
+    await expect(alerta(caja)).toHaveText(`No hay stock suficiente de ${nombre}: quedan 0,480 kg`);
+    await expect(caja.getByTestId("linea-carrito")).toHaveCount(1);
+
+    await dueno.getByLabel(/^Cantidad/).fill("+0,020");
+    await dueno.getByLabel("Motivo").fill("Diferencia de balanza");
+    await dueno.getByRole("button", { name: "Registrar ajuste" }).click();
+    await expect(dueno.getByTestId("stock-actual")).toHaveText("0,500 kg");
+
+    await caja.getByRole("button", { name: "Cobrar" }).click();
+    await expect(caja.getByRole("status")).toHaveText("Venta registrada: S/ 5,95");
+    await dueno.reload();
+    await expect(dueno.getByTestId("stock-actual")).toHaveText("0,000 kg");
+    await expect(dueno.getByTestId("movimiento").filter({ hasText: /Venta #[0-9]+/ })).toHaveCount(1);
+  });
+
+  test("búsqueda sin tildes y sin resultados", async ({ browser }) => {
+    const caja = await paginaCon(browser, "vendedor");
+    await buscarEnCaja(caja, "azucar inventada");
+    await expect(caja.getByRole("list", { name: "Resultados" })).toContainText("Azúcar Inventada");
+    await buscarEnCaja(caja, "xyz-no-existe");
+    await expect(caja.getByText("No se encontraron productos")).toBeVisible();
+  });
+});

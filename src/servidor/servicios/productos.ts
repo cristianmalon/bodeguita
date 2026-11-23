@@ -1,0 +1,250 @@
+import "server-only";
+import type { Db } from "../db/tipos";
+import { asegurarRol, type Usuario } from "../auth/usuarios";
+import { esUnidad, parsearCantidad, type Unidad } from "../dominio/cantidades";
+import { parsearMonto } from "../dominio/dinero";
+import { ErrorNegocio } from "../dominio/errores";
+import { escaparLike, normalizarBusqueda } from "../dominio/texto";
+
+/** Lo que ve la caja (vendedor y dueño): nunca incluye el costo. */
+export type ProductoCaja = {
+  id: number;
+  nombre: string;
+  unidad: Unidad;
+  precioCentimos: number;
+  stockMilesimas: number;
+};
+
+/** Lo que ve el dueño en la administración de productos. */
+export type ProductoDueno = ProductoCaja & {
+  costoCentimos: number;
+  stockMinimoMilesimas: number;
+  activo: boolean;
+  stockBajo: boolean;
+};
+
+export type MovimientoHistorial = {
+  id: number;
+  tipo: "inicial" | "venta" | "ajuste";
+  deltaMilesimas: number;
+  motivo: string | null;
+  ventaId: number | null;
+  usuario: string;
+  creadoEn: string;
+};
+
+/** Datos tal como llegan del formulario: todo texto, se valida aquí. */
+export type DatosProducto = {
+  nombre: unknown;
+  unidad: unknown;
+  precio: unknown;
+  costo: unknown;
+  stockMinimo: unknown;
+  stockInicial?: unknown;
+  activo?: unknown;
+};
+
+type FilaProducto = {
+  id: number;
+  nombre: string;
+  unidad_medida: Unidad;
+  precio_centimos: number;
+  costo_centimos: number;
+  stock_milesimas: number;
+  stock_minimo_milesimas: number;
+  activo: number;
+};
+
+const LARGO_MAXIMO_NOMBRE = 80;
+
+function aProductoDueno(fila: FilaProducto): ProductoDueno {
+  return {
+    id: fila.id,
+    nombre: fila.nombre,
+    unidad: fila.unidad_medida,
+    precioCentimos: fila.precio_centimos,
+    costoCentimos: fila.costo_centimos,
+    stockMilesimas: fila.stock_milesimas,
+    stockMinimoMilesimas: fila.stock_minimo_milesimas,
+    activo: fila.activo === 1,
+    stockBajo: fila.activo === 1 && fila.stock_milesimas <= fila.stock_minimo_milesimas,
+  };
+}
+
+function validarDatos(datos: DatosProducto) {
+  const nombre = String(datos.nombre ?? "").trim().replace(/\s+/g, " ");
+  if (!nombre) throw new ErrorNegocio("Ingresa el nombre del producto");
+  if (nombre.length > LARGO_MAXIMO_NOMBRE) {
+    throw new ErrorNegocio(`El nombre puede tener como máximo ${LARGO_MAXIMO_NOMBRE} caracteres`);
+  }
+  if (!esUnidad(datos.unidad)) throw new ErrorNegocio("Elige la unidad de medida: unidad o kg");
+  const unidad = datos.unidad;
+  return {
+    nombre,
+    nombreBusqueda: normalizarBusqueda(nombre),
+    unidad,
+    precio: parsearMonto(datos.precio, "precio"),
+    costo: parsearMonto(datos.costo, "costo"),
+    stockMinimo: parsearCantidad(datos.stockMinimo, unidad, { permitirCero: true, campo: "stock mínimo" }),
+  };
+}
+
+function asegurarNombreLibre(db: Db, nombreBusqueda: string, excluirId?: number) {
+  const existe = db
+    .prepare("SELECT id FROM productos WHERE activo = 1 AND nombre_busqueda = ? AND id <> ?")
+    .get(nombreBusqueda, excluirId ?? -1);
+  if (existe) throw new ErrorNegocio("Ya existe un producto activo con ese nombre");
+}
+
+function traducirErrorUnico(error: unknown): never {
+  if (error instanceof Error && "code" in error && error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+    throw new ErrorNegocio("Ya existe un producto activo con ese nombre");
+  }
+  throw error;
+}
+
+export function crearProducto(db: Db, usuario: Usuario, datos: DatosProducto, ahora: Date = new Date()): number {
+  asegurarRol(usuario, "dueno");
+  const valido = validarDatos(datos);
+  const stockInicial = parsearCantidad(datos.stockInicial ?? "0", valido.unidad, {
+    permitirCero: true,
+    campo: "stock inicial",
+  });
+  const fecha = ahora.toISOString();
+
+  try {
+    return db
+      .transaction(() => {
+        asegurarNombreLibre(db, valido.nombreBusqueda);
+        const resultado = db
+          .prepare(
+            `INSERT INTO productos (nombre, nombre_busqueda, unidad_medida, precio_centimos, costo_centimos,
+                                    stock_milesimas, stock_minimo_milesimas, activo, creado_en, actualizado_en)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+          )
+          .run(
+            valido.nombre,
+            valido.nombreBusqueda,
+            valido.unidad,
+            valido.precio,
+            valido.costo,
+            stockInicial,
+            valido.stockMinimo,
+            fecha,
+            fecha,
+          );
+        const id = Number(resultado.lastInsertRowid);
+        db.prepare(
+          `INSERT INTO movimientos_stock (producto_id, tipo, delta_milesimas, motivo, usuario_id, creado_en)
+           VALUES (?, 'inicial', ?, 'Stock inicial', ?, ?)`,
+        ).run(id, stockInicial, usuario.id, fecha);
+        return id;
+      })
+      .immediate();
+  } catch (error) {
+    traducirErrorUnico(error);
+  }
+}
+
+export function editarProducto(
+  db: Db,
+  usuario: Usuario,
+  id: number,
+  datos: DatosProducto,
+  ahora: Date = new Date(),
+): void {
+  asegurarRol(usuario, "dueno");
+  const valido = validarDatos(datos);
+  const activo = datos.activo === true || datos.activo === "on" || datos.activo === "true" || datos.activo === "1";
+
+  try {
+    db.transaction(() => {
+      const actual = db.prepare("SELECT * FROM productos WHERE id = ?").get(id) as FilaProducto | undefined;
+      if (!actual) throw new ErrorNegocio("El producto no existe");
+
+      if (actual.unidad_medida !== valido.unidad) {
+        const conMovimientos = db
+          .prepare("SELECT 1 FROM movimientos_stock WHERE producto_id = ? AND tipo <> 'inicial' LIMIT 1")
+          .get(id);
+        if (conMovimientos) {
+          throw new ErrorNegocio("No se puede cambiar la unidad de un producto con movimientos");
+        }
+        if (valido.unidad === "unidad" && actual.stock_milesimas % 1000 !== 0) {
+          throw new ErrorNegocio("El stock actual tiene gramos: no se puede pasar a unidades");
+        }
+      }
+      if (activo) asegurarNombreLibre(db, valido.nombreBusqueda, id);
+
+      db.prepare(
+        `UPDATE productos
+            SET nombre = ?, nombre_busqueda = ?, unidad_medida = ?, precio_centimos = ?, costo_centimos = ?,
+                stock_minimo_milesimas = ?, activo = ?, actualizado_en = ?
+          WHERE id = ?`,
+      ).run(
+        valido.nombre,
+        valido.nombreBusqueda,
+        valido.unidad,
+        valido.precio,
+        valido.costo,
+        valido.stockMinimo,
+        activo ? 1 : 0,
+        ahora.toISOString(),
+        id,
+      );
+    }).immediate();
+  } catch (error) {
+    traducirErrorUnico(error);
+  }
+}
+
+export function listarProductosParaDueno(
+  db: Db,
+  usuario: Usuario,
+  filtros: { soloStockBajo?: boolean } = {},
+): ProductoDueno[] {
+  asegurarRol(usuario, "dueno");
+  const filas = db
+    .prepare(
+      `SELECT * FROM productos
+        WHERE (? = 0 OR (activo = 1 AND stock_milesimas <= stock_minimo_milesimas))
+        ORDER BY activo DESC, nombre_busqueda ASC`,
+    )
+    .all(filtros.soloStockBajo ? 1 : 0) as FilaProducto[];
+  return filas.map(aProductoDueno);
+}
+
+export function obtenerProductoParaDueno(db: Db, usuario: Usuario, id: number): ProductoDueno | null {
+  asegurarRol(usuario, "dueno");
+  const fila = db.prepare("SELECT * FROM productos WHERE id = ?").get(id) as FilaProducto | undefined;
+  return fila ? aProductoDueno(fila) : null;
+}
+
+export function historialProducto(db: Db, usuario: Usuario, id: number): MovimientoHistorial[] {
+  asegurarRol(usuario, "dueno");
+  return db
+    .prepare(
+      `SELECT m.id, m.tipo, m.delta_milesimas AS deltaMilesimas, m.motivo, m.venta_id AS ventaId,
+              u.nombre AS usuario, m.creado_en AS creadoEn
+         FROM movimientos_stock m JOIN usuarios u ON u.id = m.usuario_id
+        WHERE m.producto_id = ?
+        ORDER BY m.creado_en DESC, m.id DESC`,
+    )
+    .all(id) as MovimientoHistorial[];
+}
+
+/** Búsqueda de la caja: solo activos, sin distinguir mayúsculas ni tildes, sin costo. */
+export function buscarProductosParaCaja(db: Db, usuario: Usuario, texto: unknown, limite = 20): ProductoCaja[] {
+  asegurarRol(usuario, "dueno", "vendedor");
+  const busqueda = normalizarBusqueda(String(texto ?? "")).slice(0, 80);
+  if (!busqueda) return [];
+  return db
+    .prepare(
+      `SELECT id, nombre, unidad_medida AS unidad, precio_centimos AS precioCentimos,
+              stock_milesimas AS stockMilesimas
+         FROM productos
+        WHERE activo = 1 AND nombre_busqueda LIKE ? ESCAPE '\\'
+        ORDER BY nombre_busqueda ASC
+        LIMIT ?`,
+    )
+    .all(`%${escaparLike(busqueda)}%`, Math.min(Math.max(limite, 1), 50)) as ProductoCaja[];
+}

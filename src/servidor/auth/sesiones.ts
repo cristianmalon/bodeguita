@@ -1,0 +1,50 @@
+import "server-only";
+import { createHmac, randomBytes } from "node:crypto";
+import type { Db } from "../db/tipos";
+import type { Usuario } from "./usuarios";
+
+export const DURACION_SESION_MS = 12 * 60 * 60 * 1000;
+
+function secreto(): string {
+  const valor = process.env.AUTH_SECRET ?? "";
+  if (valor.length < 32) {
+    throw new Error("AUTH_SECRET no está configurado o tiene menos de 32 caracteres");
+  }
+  return valor;
+}
+
+/** En la base de datos solo se guarda el HMAC del token, nunca el token. */
+export function hashToken(token: string): string {
+  return createHmac("sha256", secreto()).update(token).digest("hex");
+}
+
+export function crearSesion(db: Db, usuarioId: number, ahora: Date = new Date()): { token: string; expiraEn: Date } {
+  const token = randomBytes(32).toString("base64url");
+  const expiraEn = new Date(ahora.getTime() + DURACION_SESION_MS);
+  db.prepare("DELETE FROM sesiones WHERE expira_en <= ?").run(ahora.toISOString());
+  db.prepare("INSERT INTO sesiones (usuario_id, token_hash, expira_en, creado_en) VALUES (?, ?, ?, ?)").run(
+    usuarioId,
+    hashToken(token),
+    expiraEn.toISOString(),
+    ahora.toISOString(),
+  );
+  return { token, expiraEn };
+}
+
+/** Usuario dueño de una sesión vigente, o null si el token no existe, expiró o fue cerrado. */
+export function usuarioDeToken(db: Db, token: string | undefined | null, ahora: Date = new Date()): Usuario | null {
+  if (!token || token.length > 200) return null;
+  const fila = db
+    .prepare(
+      `SELECT u.id, u.nombre, u.correo, u.rol
+         FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+        WHERE s.token_hash = ? AND s.expira_en > ?`,
+    )
+    .get(hashToken(token), ahora.toISOString()) as Usuario | undefined;
+  return fila ?? null;
+}
+
+export function cerrarSesion(db: Db, token: string | undefined | null): void {
+  if (!token) return;
+  db.prepare("DELETE FROM sesiones WHERE token_hash = ?").run(hashToken(token));
+}

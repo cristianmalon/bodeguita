@@ -1,0 +1,199 @@
+/**
+ * Datos de ejemplo INVENTADOS: 2 usuarios, 25 productos y ventas de los últimos 7 días (hora de Lima).
+ * Las ventas se registran con el mismo servicio de cobro que usa la caja, así que el stock,
+ * los movimientos y las copias de precio y costo quedan coherentes.
+ *
+ * Uso: npm run db:sembrar            (pide confirmación si la base ya existe)
+ *      npm run db:sembrar -- --si    (no pregunta; útil para pruebas)
+ */
+import fs from "node:fs";
+import path from "node:path";
+import readline from "node:readline/promises";
+import { abrirDb, rutaDesdeEntorno } from "../src/servidor/db/conexion";
+import { crearUsuario, type Usuario } from "../src/servidor/auth/usuarios";
+import { crearProducto } from "../src/servidor/servicios/productos";
+import { ajustarStock, productosDescuadrados } from "../src/servidor/servicios/inventario";
+import { cobrar } from "../src/servidor/servicios/cobro";
+import { resumenDelDia } from "../src/servidor/servicios/resumen";
+import { ErrorStockInsuficiente } from "../src/servidor/dominio/errores";
+import { fechaLima, instanteDesdeHoraLima, sumarDias } from "../src/servidor/dominio/fechas";
+import { formatearSoles } from "../src/servidor/dominio/dinero";
+import type { MetodoPago } from "../src/servidor/dominio/pagos";
+
+type Semilla = { nombre: string; unidad: "unidad" | "kg"; precio: string; costo: string; minimo: string; inicial: string };
+
+// Nombres claramente ficticios. Precios orientativos en soles.
+const PRODUCTOS: Semilla[] = [
+  { nombre: "Gaseosa Inventada 500 ml", unidad: "unidad", precio: "2,50", costo: "1,80", minimo: "6", inicial: "48" },
+  { nombre: "Agua Inventada 625 ml", unidad: "unidad", precio: "1,50", costo: "0,90", minimo: "6", inicial: "40" },
+  { nombre: "Leche Inventada 400 g", unidad: "unidad", precio: "4,20", costo: "3,40", minimo: "6", inicial: "30" },
+  { nombre: "Pan de Molde Inventado", unidad: "unidad", precio: "7,90", costo: "6,20", minimo: "3", inicial: "12" },
+  { nombre: "Galletas Inventadas de Soda", unidad: "unidad", precio: "0,80", costo: "0,55", minimo: "10", inicial: "60" },
+  { nombre: "Fideos Inventados 500 g", unidad: "unidad", precio: "3,20", costo: "2,40", minimo: "5", inicial: "24" },
+  { nombre: "Aceite Inventado 1 L", unidad: "unidad", precio: "9,50", costo: "7,80", minimo: "5", inicial: "9" },
+  { nombre: "Atún Inventado 170 g", unidad: "unidad", precio: "5,80", costo: "4,50", minimo: "5", inicial: "18" },
+  { nombre: "Jabón Inventado", unidad: "unidad", precio: "3,50", costo: "2,40", minimo: "4", inicial: "15" },
+  { nombre: "Papel Higiénico Inventado x4", unidad: "unidad", precio: "6,90", costo: "5,20", minimo: "4", inicial: "12" },
+  { nombre: "Detergente Inventado 500 g", unidad: "unidad", precio: "6,50", costo: "5,10", minimo: "3", inicial: "8" },
+  { nombre: "Huevo Inventado", unidad: "unidad", precio: "0,60", costo: "0,45", minimo: "30", inicial: "150" },
+  { nombre: "Yogur Inventado 1 L", unidad: "unidad", precio: "7,20", costo: "5,60", minimo: "4", inicial: "10" },
+  { nombre: "Chocolate Inventado", unidad: "unidad", precio: "2,00", costo: "1,40", minimo: "8", inicial: "30" },
+  { nombre: "Cerveza Inventada 620 ml", unidad: "unidad", precio: "7,50", costo: "5,90", minimo: "12", inicial: "36" },
+  { nombre: "Fósforos Inventados", unidad: "unidad", precio: "0,50", costo: "0,30", minimo: "10", inicial: "25" },
+  { nombre: "Mantequilla Inventada 200 g", unidad: "unidad", precio: "8,90", costo: "7,10", minimo: "3", inicial: "5" },
+  { nombre: "Café Inventado 50 g", unidad: "unidad", precio: "6,40", costo: "4,90", minimo: "3", inicial: "8" },
+  { nombre: "Sal Inventada 1 kg", unidad: "unidad", precio: "1,80", costo: "1,10", minimo: "4", inicial: "14" },
+  { nombre: "Arroz Inventado", unidad: "kg", precio: "4,20", costo: "3,30", minimo: "10", inicial: "50" },
+  { nombre: "Azúcar Inventada", unidad: "kg", precio: "4,00", costo: "3,20", minimo: "8", inicial: "40" },
+  { nombre: "Pollo Inventado", unidad: "kg", precio: "11,90", costo: "9,20", minimo: "3", inicial: "14" },
+  { nombre: "Papa Inventada", unidad: "kg", precio: "2,80", costo: "1,90", minimo: "5", inicial: "30" },
+  { nombre: "Cebolla Inventada", unidad: "kg", precio: "3,20", costo: "2,10", minimo: "3", inicial: "15" },
+  { nombre: "Limón Inventado", unidad: "kg", precio: "5,50", costo: "3,90", minimo: "2", inicial: "4" },
+];
+
+/** Productos que no se reponen, para que el resumen muestre stock bajo. */
+const SIN_REPOSICION = new Set(["Aceite Inventado 1 L", "Mantequilla Inventada 200 g", "Limón Inventado", "Detergente Inventado 500 g"]);
+
+/** Generador pseudoaleatorio con semilla fija (mulberry32): mismas ventas en cada ejecución. */
+function generador(semilla: number) {
+  let estado = semilla >>> 0;
+  const siguiente = () => {
+    estado = (estado + 0x6d2b79f5) >>> 0;
+    let t = estado;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    siguiente,
+    entero: (min: number, max: number) => min + Math.floor(siguiente() * (max - min + 1)),
+    elegir: <T>(lista: readonly T[]) => lista[Math.floor(siguiente() * lista.length)],
+  };
+}
+
+function variable(nombre: string): string {
+  const valor = process.env[nombre]?.trim();
+  if (!valor) {
+    console.error(`Falta la variable ${nombre}. Copia .env.example como .env.local y complétala con datos inventados.`);
+    process.exit(1);
+  }
+  return valor;
+}
+
+async function confirmarBorrado(ruta: string): Promise<boolean> {
+  if (!fs.existsSync(ruta) || process.argv.includes("--si")) return true;
+  if (!process.stdin.isTTY) {
+    console.error(`La base ${ruta} ya existe. Ejecuta con --si para reemplazarla.`);
+    return false;
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+  const respuesta = await rl.question(`Se borrará la base ${ruta} y todos sus datos. ¿Continuar? (s/N) `);
+  rl.close();
+  return /^s(i|í)?$/i.test(respuesta.trim());
+}
+
+async function main() {
+  const credenciales = {
+    duenoCorreo: variable("E2E_DUENO_EMAIL"),
+    duenoClave: variable("E2E_DUENO_PASSWORD"),
+    vendedorCorreo: variable("E2E_VENDEDOR_EMAIL"),
+    vendedorClave: variable("E2E_VENDEDOR_PASSWORD"),
+  };
+  const ruta = rutaDesdeEntorno();
+  if (!(await confirmarBorrado(ruta))) {
+    console.log("Cancelado. No se modificó nada.");
+    process.exit(1);
+  }
+  for (const sufijo of ["", "-wal", "-shm"]) fs.rmSync(`${ruta}${sufijo}`, { force: true });
+
+  const db = abrirDb(ruta);
+  const azar = generador(20261123);
+  const ahora = new Date();
+  const hoy = fechaLima(ahora);
+  const inicio = instanteDesdeHoraLima(sumarDias(hoy, -7), 6);
+
+  const idDueno = crearUsuario(db, { nombre: "Dueña Inventada", correo: credenciales.duenoCorreo, contrasena: credenciales.duenoClave, rol: "dueno" }, inicio);
+  const idVendedor = crearUsuario(db, { nombre: "Vendedor Inventado", correo: credenciales.vendedorCorreo, contrasena: credenciales.vendedorClave, rol: "vendedor" }, inicio);
+  const dueno: Usuario = { id: idDueno, nombre: "Dueña Inventada", correo: credenciales.duenoCorreo, rol: "dueno" };
+  const vendedor: Usuario = { id: idVendedor, nombre: "Vendedor Inventado", correo: credenciales.vendedorCorreo, rol: "vendedor" };
+
+  const productos = PRODUCTOS.map((p) => ({
+    ...p,
+    id: crearProducto(db, dueno, { nombre: p.nombre, unidad: p.unidad, precio: p.precio, costo: p.costo, stockMinimo: p.minimo, stockInicial: p.inicial }, inicio),
+  }));
+
+  const metodos: MetodoPago[] = ["efectivo", "efectivo", "efectivo", "efectivo", "yape", "yape", "yape", "plin", "plin", "tarjeta"];
+  let ventas = 0;
+  let rechazadas = 0;
+
+  for (let dias = -6; dias <= 0; dias++) {
+    const fecha = sumarDias(hoy, dias);
+
+    if (dias === -3) {
+      // Reposición a media semana (salvo algunos productos, para que haya stock bajo).
+      for (const p of productos) {
+        if (SIN_REPOSICION.has(p.nombre)) continue;
+        const stock = (db.prepare("SELECT stock_milesimas AS s FROM productos WHERE id = ?").get(p.id) as { s: number }).s;
+        const minimo = Number(p.minimo.replace(",", ".")) * 1000;
+        if (stock < minimo * 2) {
+          ajustarStock(db, dueno, { productoId: p.id, cantidad: p.unidad === "kg" ? `${p.minimo},000` : String(Number(p.minimo) * 3), motivo: "Reposición" }, instanteDesdeHoraLima(fecha, 7, 15));
+        }
+      }
+    }
+    if (dias === -1) {
+      const pollo = productos.find((p) => p.nombre === "Pollo Inventado")!;
+      try {
+        ajustarStock(db, dueno, { productoId: pollo.id, cantidad: "-0,050", motivo: "Diferencia de balanza" }, instanteDesdeHoraLima(fecha, 21, 50));
+      } catch {
+        // si ya no queda pollo, no hay nada que ajustar
+      }
+    }
+
+    // Horario de atención 07:00 a 22:00; hoy solo hasta la hora actual.
+    const minutoInicio = 7 * 60;
+    const minutoFinDia = 22 * 60;
+    const minutosAhora = Math.floor((ahora.getTime() - instanteDesdeHoraLima(hoy, 0).getTime()) / 60000) - 1;
+    const minutoFin = dias === 0 ? Math.min(minutoFinDia, minutosAhora) : minutoFinDia;
+    const desde = dias === 0 && minutoFin < minutoInicio + 30 ? 0 : minutoInicio;
+    if (minutoFin <= desde) continue;
+
+    const cantidadVentas = Math.max(1, Math.round(azar.entero(14, 24) * ((minutoFin - desde) / (minutoFinDia - minutoInicio))));
+    const minutos = Array.from({ length: cantidadVentas }, () => azar.entero(desde, minutoFin)).sort((a, b) => a - b);
+
+    minutos.forEach((minuto, i) => {
+      const lineas = Array.from({ length: azar.entero(1, 4) }, () => {
+        const p = azar.elegir(productos);
+        const cantidad = p.unidad === "kg" ? `${azar.entero(0, 1)},${String(azar.entero(5, 99) * 10).padStart(3, "0")}` : String(azar.entero(1, 3));
+        return { productoId: p.id, cantidad };
+      });
+      try {
+        cobrar(
+          db,
+          azar.siguiente() < 0.8 ? vendedor : dueno,
+          { claveCobro: `semilla-${fecha}-${String(i).padStart(4, "0")}`, metodoPago: azar.elegir(metodos), lineas },
+          instanteDesdeHoraLima(fecha, Math.floor(minuto / 60), minuto % 60),
+        );
+        ventas++;
+      } catch (error) {
+        if (!(error instanceof ErrorStockInsuficiente)) throw error;
+        rechazadas++;
+      }
+    });
+  }
+
+  const descuadrados = productosDescuadrados(db);
+  const negativos = (db.prepare("SELECT COUNT(*) AS n FROM productos WHERE stock_milesimas < 0").get() as { n: number }).n;
+  const resumen = resumenDelDia(db, dueno, hoy);
+  db.close();
+
+  console.log(`Base de datos: ${path.relative(process.cwd(), ruta)}`);
+  console.log(`Usuarios: 2 · Productos: ${productos.length} · Ventas: ${ventas} (rechazadas por stock: ${rechazadas})`);
+  console.log(`Hoy (${hoy}): ${resumen.numeroVentas} ventas por ${formatearSoles(resumen.totalCentimos)} · stock bajo: ${resumen.stockBajo.length}`);
+  console.log(`Consistencia: ${descuadrados.length === 0 ? "OK" : `${descuadrados.length} productos descuadrados`} · stock negativo: ${negativos}`);
+  if (descuadrados.length > 0 || negativos > 0) process.exit(1);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
