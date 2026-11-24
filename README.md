@@ -10,6 +10,7 @@ App web para una tienda de esquina: caja, productos e inventario, y resumen del 
 - **Clientes:** nombre y documento opcional (DNI de 8 dígitos o RUC de 11). El vendedor y el dueño los crean desde la hoja de cobro. El vendedor ve el documento enmascarado ("DNI ••••0001").
 - **Productos** (solo dueño): lista con el stock bajo resaltado, alta y edición (incluido un código de barras opcional de 8 a 14 dígitos), ajuste de stock con motivo e historial de movimientos (quién y cuándo).
 - **Resumen del día** (hora de Lima): total vendido, número de ventas, totales por método de pago, 5 productos más vendidos y stock bajo. La ganancia solo la ve el dueño.
+- **Asistente** (solo dueño, en el resumen): preguntas rápidas (más vendidos de la semana, horas de más ventas, qué reponer, ganancia de hoy), una pregunta libre y un "Reporte con IA" del día o de la semana con sugerencias. Solo consulta la base; no cambia nada.
 
 ## Requisitos
 
@@ -33,6 +34,12 @@ Completa `.env.local` **solo con datos inventados**:
 | `NEXT_PUBLIC_APP_URL` | URL local de la app (por ejemplo `http://localhost:3000`) |
 | `E2E_DUENO_EMAIL` / `E2E_DUENO_PASSWORD` | Usuario dueño que crea `db:sembrar` y que usan las pruebas E2E |
 | `E2E_VENDEDOR_EMAIL` / `E2E_VENDEDOR_PASSWORD` | Usuario vendedor, igual que el anterior |
+| `LLM_MOCK` | `true` hace que el asistente responda con textos fijos armados con los datos de la base, sin conectarse a ningún servicio |
+| `ANTHROPIC_API_KEY` | Clave de la API de Claude para el modo real (sin `LLM_MOCK=true`). Solo la lee el servidor; nunca le pongas el prefijo `NEXT_PUBLIC_` |
+| `ASISTENTE_MODELO` | Modelo del modo real. Por defecto `claude-opus-5-5` |
+| `ASISTENTE_MAX_TOKENS` | Tope de tokens por respuesta, incluido el razonamiento del modelo (256 a 4096; por defecto 1500) |
+| `ASISTENTE_LIMITE_DIARIO` | Preguntas y reportes por dueño y día de Lima (1 a 500; por defecto 30) |
+| `ASISTENTE_TIEMPO_MAXIMO_MS` | Tiempo máximo de espera de una respuesta, en milisegundos (5000 a 120000; por defecto 30000) |
 
 `.env.local` y la carpeta de bases de datos (`*.db`, `*.db-wal`, `*.db-shm`) están fuera de git.
 
@@ -56,6 +63,16 @@ Para volver atrás, restaura la copia sobre `data/bodeguita.db` y borra `data/bo
 ## Lector de código de barras
 
 Se usa un lector USB o Bluetooth que escribe como un teclado y termina con **Enter**, que es la configuración de fábrica de la mayoría. Con el foco en "Buscar producto", cada escaneo agrega el producto. Si un código no está registrado, el dueño ve un botón para darlo de alta con ese código ya escrito. Los lectores configurados con Tab u otro sufijo, y la lectura con la cámara del celular, no están soportados.
+
+## Asistente
+
+El panel "Asistente" del resumen solo aparece para el dueño, y el servidor rechaza al vendedor en cada petición. Responde con cinco consultas de solo lectura (más vendidos, ventas por hora en hora de Lima, ventas por rango, stock bajo y ganancia), que usan una conexión SQLite abierta en modo de solo lectura. Las consultas nunca devuelven clientes, documentos, usuarios ni costos.
+
+- **Modo simulado** (`LLM_MOCK=true`): respuestas fijas con los mismos datos. Lo usan las pruebas E2E.
+- **Modo real**: usa la API de mensajes de Claude con un bucle propio de herramientas (como máximo 4 vueltas) y un plazo total de espera. Sin clave, el panel muestra "El asistente no está configurado". Si un valor de `ASISTENTE_*` está fuera de rango, también.
+- **Costo aproximado** con `claude-opus-5-5`: unos US$ 0,05 por pregunta, o sea unos US$ 1,50 al día con el límite de 30. Para gastar menos, configura en `ASISTENTE_MODELO` un modelo más económico. Antes, confirma en la documentación de la API que acepte `output_config.effort`; si no lo acepta, el asistente responde "no está disponible".
+- **Privacidad:** el texto de una pregunta libre se envía a la API de Claude para poder responderla, así que no escribas datos personales en ella. Bodeguita no guarda preguntas, respuestas ni resultados de las consultas: solo cuenta cuántas preguntas hizo cada dueño cada día (tabla `asistente_uso`, migración 003). Los registros del servidor solo anotan el tipo de petición, el modo, el resultado y los tokens.
+- **Ninguna respuesta incluye claves:** si el texto generado contuviera la clave de la API o `AUTH_SECRET`, el servidor lo descarta.
 
 ## Desarrollo
 
@@ -90,6 +107,7 @@ src/servidor/db/         conexión SQLite y migraciones
 src/servidor/auth/       contraseñas (scrypt), sesiones y roles
 src/servidor/dominio/    funciones puras: dinero, cantidades, fechas de Lima, pagos
 src/servidor/servicios/  productos, inventario, cobro y resumen
+src/servidor/asistente/  consultas de solo lectura, modo simulado, bucle con Claude, límite y configuración
 src/servidor/web/        sesión por cookie y envoltorio de server actions
 scripts/                 migrar y sembrar
 tests/unit, tests/e2e    Vitest y Playwright

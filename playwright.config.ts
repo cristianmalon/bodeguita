@@ -29,6 +29,7 @@ export default defineConfig({
     url: `http://localhost:${PUERTO}/login`,
     reuseExistingServer: false,
     timeout: 240_000,
-    env: { ...(process.env as Record<string, string>), DATABASE_URL: BASE_E2E },
+    // El asistente corre en modo simulado y sin clave: las E2E nunca llaman a la API de Claude.
+    env: { ...(process.env as Record<string, string>), DATABASE_URL: BASE_E2E, LLM_MOCK: "true", ANTHROPIC_API_KEY: "" },
   },
 });

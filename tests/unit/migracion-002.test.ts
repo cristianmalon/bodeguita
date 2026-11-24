@@ -50,7 +50,7 @@ function baseVersion001() {
 describe("migración 002_clientes_comprobante_codigo", () => {
   it("convierte Yape y Plin en billetera sin perder ventas, líneas ni movimientos", () => {
     const db = baseVersion001();
-    expect(aplicarMigraciones(db)).toBe(1);
+    expect(aplicarMigraciones(db, { hasta: "002_clientes_comprobante_codigo" })).toBe(1);
 
     const ventas = db.prepare("SELECT id, metodo_pago, cliente_id, cliente_nombre, cliente_documento, tipo_comprobante FROM ventas ORDER BY id").all();
     expect(ventas).toEqual([

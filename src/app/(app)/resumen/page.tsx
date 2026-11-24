@@ -7,13 +7,20 @@ import { formatearCantidad } from "@/servidor/dominio/cantidades";
 import { formatearSoles } from "@/servidor/dominio/dinero";
 import { formatearFechaLarga } from "@/servidor/dominio/fechas";
 import { NOMBRES_METODO_PAGO } from "@/servidor/dominio/pagos";
+import { preguntasRestantesHoy } from "@/servidor/asistente/servicio";
 import { resumenDelDia } from "@/servidor/servicios/resumen";
 import { exigirUsuarioPagina } from "@/servidor/web/sesion";
+import { PanelAsistente } from "./panel-asistente";
 
-/** Todo se renderiza en el servidor: ningún dato del resumen viaja a un componente de cliente. */
+/**
+ * Todo se renderiza en el servidor: ningún dato del resumen viaja a un componente de cliente.
+ * El panel del asistente (componente de cliente) solo se monta para el dueño y solo recibe
+ * cuántas preguntas le quedan hoy.
+ */
 export default async function PaginaResumen() {
   const usuario = await exigirUsuarioPagina();
-  const resumen = resumenDelDia(obtenerDb(), usuario);
+  const db = obtenerDb();
+  const resumen = resumenDelDia(db, usuario);
   const ganancia = "gananciaCentimos" in resumen ? resumen.gananciaCentimos : null;
 
   return (
@@ -109,6 +116,8 @@ export default async function PaginaResumen() {
           )}
         </CardContent>
       </Card>
+
+      {usuario.rol === "dueno" && <PanelAsistente restantesIniciales={preguntasRestantesHoy(db, usuario)} />}
     </div>
   );
 }

@@ -133,6 +133,18 @@ export const MIGRACIONES: ReadonlyArray<Migracion> = [
       CREATE INDEX ventas_creada_en ON ventas(creada_en);
     `,
   },
+  {
+    id: "003_asistente_uso",
+    // Solo el conteo diario de preguntas al asistente: nunca el texto ni el tipo de pregunta.
+    sql: `
+      CREATE TABLE asistente_uso (
+        usuario_id INTEGER NOT NULL REFERENCES usuarios(id),
+        fecha_lima TEXT NOT NULL,
+        preguntas  INTEGER NOT NULL CHECK (preguntas >= 0),
+        PRIMARY KEY (usuario_id, fecha_lima)
+      );
+    `,
+  },
 ];
 
 type OpcionesMigrar = { hasta?: string };
