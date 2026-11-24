@@ -5,10 +5,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PackagePlus, Plus, Scale, Search, ShoppingCart, Trash2, Zap } from "lucide-react";
 import { MensajeError, MensajeExito } from "@/components/mensajes";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { formatearCantidad, milesimasATexto, parsearCantidad, type Unidad } from "@/servidor/dominio/cantidades";
+import { ESCALA, formatearCantidad, limitarAlStock, milesimasATexto, parsearCantidad, type Unidad } from "@/servidor/dominio/cantidades";
 import { formatearSoles } from "@/servidor/dominio/dinero";
 import type { TipoComprobante } from "@/servidor/dominio/comprobantes";
 import type { MetodoPago } from "@/servidor/dominio/pagos";
@@ -18,7 +19,30 @@ import type { ProductoCaja } from "@/servidor/servicios/productos";
 import { buscarPorCodigoAccion, buscarProductosAccion, cobrarAccion, cotizarAccion } from "./acciones";
 import { CLIENTE_VARIOS, HojaCobro } from "./hoja-cobro";
 
-type Linea = { producto: ProductoCaja; cantidad: string };
+/** `aviso` = "Solo quedan N" cuando la cantidad se recortó al stock conocido por la caja. */
+type Linea = { producto: ProductoCaja; cantidad: string; aviso?: string; avisoVersion?: number };
+
+const avisoStock = (producto: ProductoCaja) => `Solo quedan ${formatearCantidad(producto.stockMilesimas, producto.unidad)}`;
+
+/** Texto de cantidad de una línea, recortado al stock disponible (D12). El servidor valida de nuevo al cobrar. */
+function lineaConTope(producto: ProductoCaja, milesimas: number, anterior?: Linea): Linea {
+  const { milesimas: permitida, recortada } = limitarAlStock(milesimas, producto.stockMilesimas);
+  return {
+    producto,
+    cantidad: milesimasATexto(permitida, producto.unidad),
+    aviso: recortada ? avisoStock(producto) : undefined,
+    // Cada recorte cambia la versión: el aviso se vuelve a anunciar aunque el texto sea el mismo.
+    avisoVersion: (anterior?.avisoVersion ?? 0) + (recortada ? 1 : 0),
+  };
+}
+
+function leerMilesimas(texto: string, unidad: Unidad): number | null {
+  try {
+    return parsearCantidad(texto, unidad);
+  } catch {
+    return null;
+  }
+}
 
 /** La clave se genera al crear el carrito (no en cada clic) y se renueva solo tras una venta exitosa. */
 const nuevaClave = () => crypto.randomUUID();
@@ -30,10 +54,6 @@ const esCodigo = (texto: string) => /^\d{8,14}$/.test(texto);
 
 type AvisoEscaneo = { mensaje: string; codigoParaRegistrar?: string };
 
-function sumarUno(cantidad: string): string {
-  const actual = Number.parseInt(cantidad, 10);
-  return String(Number.isFinite(actual) && actual > 0 ? actual + 1 : 1);
-}
 
 export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
   const [busqueda, setBusqueda] = useState("");
@@ -89,6 +109,11 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
       setAvisoEscaneo({ mensaje: respuesta.error });
     } else if (respuesta.datos.estado === "encontrado") {
       const { producto } = respuesta.datos;
+      if (producto.stockMilesimas === 0) {
+        setAvisoEscaneo({ mensaje: `${producto.nombre} está agotado` });
+        enfocarBuscador();
+        return;
+      }
       if (producto.unidad === "kg") {
         setPanelKilos({ producto, texto: "", error: null });
         return; // el foco va al campo de kilos
@@ -122,14 +147,10 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
     const { producto } = panelKilos;
     setLineas((actuales) => {
       const existente = actuales.find((l) => l.producto.id === producto.id);
-      if (!existente) return [...actuales, { producto, cantidad: milesimasATexto(kilos, "kg") }];
-      let previos = 0;
-      try {
-        previos = parsearCantidad(existente.cantidad, "kg");
-      } catch {
-        previos = 0; // si la línea tenía un texto inválido, se reemplaza por los kilos nuevos
-      }
-      return actuales.map((l) => (l === existente ? { ...l, cantidad: milesimasATexto(previos + kilos, "kg") } : l));
+      if (!existente) return [...actuales, lineaConTope(producto, kilos)];
+      // si la línea tenía un texto inválido, se reemplaza por los kilos nuevos
+      const previos = leerMilesimas(existente.cantidad, "kg") ?? 0;
+      return actuales.map((l) => (l === existente ? lineaConTope(producto, previos + kilos, l) : l));
     });
     setPanelKilos(null);
     enfocarBuscador();
@@ -171,15 +192,30 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
     setExito(null);
     setLineas((actuales) => {
       const existente = actuales.find((l) => l.producto.id === producto.id);
-      if (!existente) return [...actuales, { producto, cantidad: "1" }];
-      if (producto.unidad === "kg") return actuales; // en kg se corrige el peso en su línea
-      return actuales.map((l) => (l === existente ? { ...l, cantidad: sumarUno(l.cantidad) } : l));
+      if (!existente) {
+        if (producto.stockMilesimas === 0) return actuales; // agotado: no se agrega
+        // Línea nueva con cantidad 1; solo se recorta (con aviso) si el stock no alcanza.
+        if (producto.stockMilesimas >= ESCALA) return [...actuales, { producto, cantidad: "1" }];
+        return [...actuales, lineaConTope(producto, ESCALA)];
+      }
+      // En kg se corrige el peso en su línea; solo se actualiza el stock conocido del producto.
+      if (producto.unidad === "kg") return actuales.map((l) => (l === existente ? { ...l, producto } : l));
+      const actual = leerMilesimas(existente.cantidad, "unidad") ?? 0;
+      return actuales.map((l) => (l === existente ? lineaConTope(producto, actual + ESCALA, l) : l));
     });
     enfocarBuscador();
   }
 
   function cambiarCantidad(productoId: number, cantidad: string) {
-    setLineas((actuales) => actuales.map((l) => (l.producto.id === productoId ? { ...l, cantidad } : l)));
+    setLineas((actuales) =>
+      actuales.map((l) => {
+        if (l.producto.id !== productoId) return l;
+        const milesimas = leerMilesimas(cantidad, l.producto.unidad);
+        // Un texto inválido se deja tal cual: la cotización muestra su error.
+        if (milesimas === null || milesimas <= l.producto.stockMilesimas) return { ...l, cantidad, aviso: undefined };
+        return lineaConTope(l.producto, milesimas, l);
+      }),
+    );
   }
 
   function quitar(productoId: number) {
@@ -375,13 +411,26 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
               {resultados.map((producto) => (
                 <li key={producto.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="min-w-0">
-                    <p className="font-medium">{producto.nombre}</p>
+                    <p className="flex flex-wrap items-center gap-2 font-medium">
+                      {producto.nombre}
+                      {producto.stockMilesimas === 0 && (
+                        <Badge id={`agotado-${producto.id}`} variant="destructive">
+                          Agotado
+                        </Badge>
+                      )}
+                    </p>
                     <p className="text-sm text-muted-foreground">
                       {formatearSoles(producto.precioCentimos)}
                       {sufijoPrecio(producto.unidad)} · Stock: {formatearCantidad(producto.stockMilesimas, producto.unidad)}
                     </p>
                   </div>
-                  <Button type="button" onClick={() => agregar(producto)} aria-label={`Agregar ${producto.nombre}`}>
+                  <Button
+                    type="button"
+                    onClick={() => agregar(producto)}
+                    aria-label={`Agregar ${producto.nombre}`}
+                    disabled={producto.stockMilesimas === 0}
+                    aria-describedby={producto.stockMilesimas === 0 ? `agotado-${producto.id}` : undefined}
+                  >
                     <Plus aria-hidden />
                     Agregar
                   </Button>
@@ -405,7 +454,7 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
             <p className="text-muted-foreground">El carrito está vacío.</p>
           ) : (
             <ul aria-label="Carrito" className="space-y-3">
-              {lineas.map(({ producto, cantidad }) => {
+              {lineas.map(({ producto, cantidad, aviso, avisoVersion }) => {
                 const subtotal = subtotalDe(producto.id);
                 return (
                   <li key={producto.id} data-testid="linea-carrito" className="rounded-lg border p-3">
@@ -430,6 +479,7 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
                           onChange={(e) => cambiarCantidad(producto.id, e.target.value)}
                           inputMode={producto.unidad === "kg" ? "decimal" : "numeric"}
                           aria-label={`Cantidad de ${producto.nombre}`}
+                          aria-describedby={aviso ? `aviso-linea-${producto.id}` : undefined}
                           className="w-24 text-right"
                         />
                         <span className="text-muted-foreground">{producto.unidad === "kg" ? "kg" : "u."}</span>
@@ -438,6 +488,15 @@ export function Caja({ frecuentes }: { frecuentes: ProductoCaja[] }) {
                         {subtotal === undefined ? "—" : formatearSoles(subtotal)}
                       </span>
                     </div>
+                    {/* Región viva siempre montada: los lectores de pantalla anuncian cuando cambia su contenido. */}
+                    <p
+                      id={`aviso-linea-${producto.id}`}
+                      aria-live="polite"
+                      data-testid={aviso ? "aviso-stock" : undefined}
+                      className={aviso ? "mt-2 rounded-md bg-warning-muted px-2 py-1 text-sm font-medium text-warning-foreground" : "sr-only"}
+                    >
+                      {aviso && <span key={avisoVersion}>{aviso}</span>}
+                    </p>
                   </li>
                 );
               })}

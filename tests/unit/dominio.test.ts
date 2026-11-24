@@ -115,3 +115,26 @@ describe("búsqueda", () => {
     expect(normalizarBusqueda("  Azúcar   INVENTADA ")).toBe("azucar inventada");
   });
 });
+
+// Requirement "Productos agotados": la cantidad de una línea no supera el stock (D12).
+describe("limitarAlStock", () => {
+  it("unidad: recorta al stock y avisa", async () => {
+    const { limitarAlStock } = await import("@/servidor/dominio/cantidades");
+    expect(limitarAlStock(8000, 5000)).toEqual({ milesimas: 5000, recortada: true });
+    expect(limitarAlStock(5000, 5000)).toEqual({ milesimas: 5000, recortada: false });
+    expect(limitarAlStock(3000, 5000)).toEqual({ milesimas: 3000, recortada: false });
+  });
+
+  it("kg: recorta a los gramos disponibles", async () => {
+    const { limitarAlStock, formatearCantidad } = await import("@/servidor/dominio/cantidades");
+    const r = limitarAlStock(500, 480);
+    expect(r).toEqual({ milesimas: 480, recortada: true });
+    expect(`Solo quedan ${formatearCantidad(r.milesimas, "kg")}`).toBe("Solo quedan 0,480 kg");
+    expect(limitarAlStock(400 + 250, 480)).toEqual({ milesimas: 480, recortada: true });
+  });
+
+  it("sin stock el tope es 0", async () => {
+    const { limitarAlStock } = await import("@/servidor/dominio/cantidades");
+    expect(limitarAlStock(1000, 0)).toEqual({ milesimas: 0, recortada: true });
+  });
+});

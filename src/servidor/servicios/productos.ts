@@ -280,7 +280,7 @@ export function productosFrecuentesParaCaja(
          FROM venta_items vi
          JOIN ventas v ON v.id = vi.venta_id
          JOIN productos p ON p.id = vi.producto_id
-        WHERE v.creada_en >= ? AND p.activo = 1
+        WHERE v.creada_en >= ? AND p.activo = 1 AND p.stock_milesimas > 0
         GROUP BY p.id
         ORDER BY COUNT(DISTINCT v.id) DESC, p.nombre_busqueda ASC
         LIMIT ?`,

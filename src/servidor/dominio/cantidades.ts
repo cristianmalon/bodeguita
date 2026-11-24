@@ -62,6 +62,15 @@ export function parsearDelta(texto: unknown, unidad: Unidad): number {
   return negativo ? -milesimas : milesimas;
 }
 
+/**
+ * Tope de una cantidad al stock disponible (ayuda de interfaz: el servidor valida de nuevo al cobrar).
+ * Devuelve la cantidad permitida y si hubo que recortarla.
+ */
+export function limitarAlStock(milesimas: number, stockMilesimas: number): { milesimas: number; recortada: boolean } {
+  const tope = Math.max(0, stockMilesimas);
+  return milesimas > tope ? { milesimas: tope, recortada: true } : { milesimas, recortada: false };
+}
+
 /** Formatea milésimas: "0,480 kg" para kg y "3" para unidades. */
 export function formatearCantidad(milesimas: number, unidad: Unidad): string {
   const signo = milesimas < 0 ? "-" : "";

@@ -164,11 +164,22 @@ El cliente envía solo la clave, el método, `clienteId`, el comprobante y las l
 - factura sin RUC rechazada y factura con un cliente agregado desde la hoja;
 - escaneo de un producto por unidad (dos veces), de uno por kg y de un código no registrado, visto por el vendedor y por el dueño (el botón abre el formulario con el código).
 
+### D12. Productos agotados
+
+- **Frecuentes:** `productosFrecuentesParaCaja` agrega `AND p.stock_milesimas > 0`. El orden y el límite de 6 no cambian, así que un producto agotado deja su lugar al siguiente con stock.
+- **Datos del stock en la caja:** la caja ya recibe `stockMilesimas` en cada `ProductoCaja` (búsqueda, frecuentes y escaneo), así que el tope se calcula en el cliente con ese valor y no hace falta otra consulta. Es una ayuda de interfaz: el servidor sigue siendo la fuente de verdad (D3 y "Stock insuficiente bloquea la venta").
+- **Resultados de búsqueda:** con `stockMilesimas === 0` se muestra un `Badge` "Agotado" con `id`, y el botón "Agregar X" queda `disabled` con `aria-describedby` hacia ese `Badge`. El nombre accesible del botón no cambia.
+- **Escaneo:** `buscarPorCodigoParaCaja` no cambia. Si devuelve `encontrado` con stock 0, la caja muestra `MensajeError` "X está agotado", no agrega nada y devuelve el foco al buscador.
+- **Tope de cantidad:** una función pura `limitarAlStock(milesimas, stockMilesimas)` se aplica en tres lugares: al escribir la cantidad de una línea (si el texto es válido y supera el stock, se reemplaza por el máximo con `milesimasATexto`), al volver a agregar el producto y al sumar kilos en el panel. Cuando recorta, la línea muestra "Solo quedan N" (con `formatearCantidad`) asociado a su campo con `aria-describedby`. Un texto inválido se sigue dejando para que la cotización muestre su error, como hasta ahora.
+- **Stock desactualizado:** el stock que conoce la caja puede ser viejo si otra sesión vende o ajusta. En ese caso el cobro lo rechaza el servidor con "No hay stock suficiente de X: quedan N". Tras un cobro exitoso, `router.refresh()` y la nueva búsqueda actualizan el stock visible.
+- **Alternativa descartada:** consultar el stock en el servidor en cada cambio de cantidad. Agrega peticiones y no elimina la carrera con otras sesiones, que solo resuelve la transacción del cobro.
+
 ## Riesgos / Compromisos
 
 - **[La reconstrucción de `ventas` falla a mitad de camino]** → Todo ocurre dentro de una transacción, con `foreign_key_check` antes del `COMMIT`, y se cubre con una prueba sobre una base con datos. Antes de migrar una base real, conviene copiar `data/bodeguita.db` (eso va en el README).
 - **[`PRAGMA foreign_keys` dentro de una transacción no tiene efecto]** → La marca `desactivarClavesForaneas` lo ejecuta fuera de la transacción. Una prueba verifica que después de migrar siga en `1`.
 - **[Lectores que envían Tab en vez de Enter, o un prefijo o sufijo]** → Solo se admite Enter, que es la configuración de fábrica de la mayoría de los lectores USB, y queda documentado. Otros sufijos quedan fuera de alcance.
+- **[Stock que ve la caja desactualizado]** (otra sesión vendió o ajustó) → El tope de cantidad podría permitir más que el stock real; el cobro lo rechaza el servidor sin registrar nada y conserva el carrito (D12).
 - **[Un escaneo mientras el foco está en otro campo]** (por ejemplo, la cantidad de una línea) → Los dígitos irían a ese campo. Se mitiga devolviendo el foco al buscador después de cada acción de agregar. Editar cantidades a mano sigue siendo posible.
 - **[Cambio de huella]** → Un carrito armado antes de actualizar y reenviado después generaría otra huella. Como la app corre en local y se actualiza con la caja cerrada, se acepta.
 - **[Las E2E dependen de nombres que cambian]** ("Cobrar" → "Confirmar cobro", "Yape" → "Yape / Plin") → Se actualizan en el mismo grupo de tareas que la interfaz, y `CLAUDE.md` se corrige.

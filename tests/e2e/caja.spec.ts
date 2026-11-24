@@ -94,23 +94,35 @@ test.describe("caja", () => {
     await expect(dueno.getByTestId("movimiento").filter({ hasText: /Venta #[0-9]+/ })).toHaveCount(1);
   });
 
-  test("stock insuficiente por kg: se bloquea, el dueño ajusta y se reintenta", async ({ browser }) => {
+  // Escenarios "Stock bajó después de armar el carrito" y "Reintento tras el ajuste del dueño".
+  // Con el tope de cantidad, el carrito ya no puede pedir más que el stock que conoce la caja:
+  // el rechazo ocurre cuando otra sesión baja el stock después de armar el carrito.
+  test("stock que baja después de armar el carrito: se rechaza, el dueño ajusta y se reintenta", async ({ browser }) => {
     const dueno = await paginaCon(browser, "dueno");
     const nombre = nombreUnico("Pollo Inventado");
-    await crearProductoUI(dueno, { nombre, unidad: "kg", precio: "11,90", stockInicial: "0,480" });
+    await crearProductoUI(dueno, { nombre, unidad: "kg", precio: "11,90", stockInicial: "0,500" });
 
     const caja = await paginaCon(browser, "vendedor");
     await agregarAlCarrito(caja, nombre);
     await caja.getByLabel(`Cantidad de ${nombre}`).fill("0,500");
+    await expect(caja.getByLabel(`Cantidad de ${nombre}`)).toHaveValue("0,500");
+
+    // Desde otra sesión, el dueño baja el stock a 0,480 kg.
+    const ajustar = async (cantidad: string, esperado: string) => {
+      await dueno.getByLabel(/^Cantidad/).fill(cantidad);
+      await dueno.getByLabel("Motivo").fill("Diferencia de balanza");
+      await dueno.getByRole("button", { name: "Registrar ajuste" }).click();
+      await expect(dueno.getByTestId("stock-actual")).toHaveText(esperado);
+    };
+    await ajustar("-0,020", "0,480 kg");
+
     await caja.getByRole("button", { name: "Cobrar" }).click();
     await caja.getByRole("button", { name: "Confirmar cobro" }).click();
     await expect(alerta(caja)).toHaveText(`No hay stock suficiente de ${nombre}: quedan 0,480 kg`);
+    await expect(caja.getByRole("status")).toHaveCount(0);
     await expect(caja.getByTestId("linea-carrito")).toHaveCount(1);
 
-    await dueno.getByLabel(/^Cantidad/).fill("+0,020");
-    await dueno.getByLabel("Motivo").fill("Diferencia de balanza");
-    await dueno.getByRole("button", { name: "Registrar ajuste" }).click();
-    await expect(dueno.getByTestId("stock-actual")).toHaveText("0,500 kg");
+    await ajustar("+0,020", "0,500 kg");
 
     // La hoja sigue abierta con el carrito y lo elegido: se vuelve a confirmar.
     await caja.getByRole("button", { name: "Confirmar cobro" }).click();

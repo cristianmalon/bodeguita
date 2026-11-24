@@ -18,6 +18,7 @@ La caja del MVP 1 ya cobra bien, pero le faltan cosas que la tienda necesita cad
 - **Código de barras:** cada producto puede tener un código opcional y único, de solo dígitos y entre 8 y 14 caracteres, que el dueño edita en el formulario de producto.
   - En la caja, un código exacto seguido de Enter agrega el producto al carrito. Si el producto es por kg, la caja pide los kilos.
   - Si el código no existe, el vendedor ve "El código X no está registrado. Avisa al dueño para que lo registre". El dueño ve además un botón que abre el formulario de producto con el código ya escrito.
+- **Productos agotados:** en la búsqueda, un producto con stock 0 muestra "Agotado" y su botón "Agregar" se deshabilita con ese motivo visible. Escanearlo muestra "X está agotado" y no lo agrega. Los frecuentes excluyen los productos sin stock. La cantidad de una línea no puede superar el stock disponible: queda en el máximo y avisa "Solo quedan N" (también en kg). El servidor sigue rechazando el cobro si el stock bajó después de armar el carrito.
 - **Datos de ejemplo:** códigos de barras y clientes inventados.
 
 ## Capacidades
@@ -30,7 +31,7 @@ La caja del MVP 1 ya cobra bien, pero le faltan cosas que la tienda necesita cad
 
 - `caja-ventas`:
   - **Requisitos que cambian:** los métodos de pago, que ahora son tres con Efectivo por defecto; los frecuentes, que se ocultan al buscar y van en 3 columnas; el cobro, que pasa por la hoja de cobro con "Confirmar cobro"; el reintento después de un ajuste; y la protección contra doble envío, cuya huella ahora incluye cliente y comprobante.
-  - **Requisitos nuevos:** comprobante y cliente de la venta, y agregar productos por código de barras.
+  - **Requisitos nuevos:** comprobante y cliente de la venta, agregar productos por código de barras, kilos al escanear un producto por kg y productos agotados (los frecuentes y el stock insuficiente también reflejan los agotados).
 - `catalogo-productos`: nuevo requisito de código de barras opcional y único, que el dueño puede editar.
 - `resumen-diario`: los indicadores por método de pago pasan de cuatro métodos a tres (Efectivo, Yape / Plin y Tarjeta).
 
@@ -73,4 +74,9 @@ Además, para este cambio:
     - "agregar desde frecuentes…": la sección se oculta al buscar, así que al volver a "Agregar" debe seguir funcionando el flujo con búsqueda.
   - `tests/e2e/seguridad.spec.ts`: en "ninguna respuesta para el vendedor contiene costos ni ganancias", cambian "Tarjeta" y "Cobrar"; además, la revisión de red debe confirmar que al vendedor el documento de los clientes solo le llega enmascarado (por ejemplo "DNI ••••0001"), nunca completo.
   - `tests/e2e/resumen.spec.ts`: "el dueño ve indicadores y ganancia" usa `metodo-yape` y `metodo-plin`, que pasan a ser `metodo-billetera`.
+- **Pruebas que afecta "Productos agotados":**
+  - `tests/e2e/caja.spec.ts`, "stock insuficiente por kg…": hoy pone 0,500 kg con un stock de 0,480 para provocar el rechazo. Con el tope, la cantidad quedaría en 0,480 y el cobro pasaría. Debe rehacerse: armar el carrito con 0,500 kg cuando el stock es 0,500 y bajar el stock desde la sesión del dueño antes de confirmar.
+  - `tests/e2e/caja-escaneo.spec.ts`, "Tres columnas en celular": espera exactamente 6 frecuentes. Si varios de los más vendidos en los datos de ejemplo quedan sin stock, puede haber menos.
+  - Las E2E que usan el primer frecuente (`caja-frecuentes-pago.spec.ts`, `caja-hoja-cobro.spec.ts` y `caja-escaneo.spec.ts`) no se rompen, pero ahora siempre toman un producto con stock.
+  - `tests/unit/frecuentes.test.ts`: los productos de prueba tienen stock, así que no cambia; se agrega el escenario del agotado.
 - **Documentación:** `CLAUDE.md` debe actualizar los nombres accesibles de los que dependen las E2E, como "Confirmar cobro" y "Yape / Plin".

@@ -32,7 +32,7 @@ Cada venta MUST tener exactamente un método de pago entre: Efectivo, "Yape / Pl
 - **Y** (AND) Efectivo y Tarjeta se anuncian como no marcados y sin relleno
 
 ### Requirement: Productos frecuentes en la caja
-La caja MUST mostrar accesos rápidos a hasta 6 productos activos: los vendidos en más ventas durante los últimos 7 días calendario de Lima (incluido hoy), con desempate por nombre, en 3 columnas. Cada acceso muestra nombre y precio, nunca el costo, y agrega el producto al carrito igual que "Agregar". Si no hubo ventas en esos 7 días, la sección no se muestra. Mientras el buscador tiene texto, la sección se oculta.
+La caja MUST mostrar accesos rápidos a hasta 6 productos activos con stock mayor que cero: los vendidos en más ventas durante los últimos 7 días calendario de Lima (incluido hoy), con desempate por nombre, en 3 columnas. Cada acceso muestra nombre y precio, nunca el costo, y agrega el producto al carrito igual que "Agregar". Si no hubo ventas en esos 7 días, la sección no se muestra. Mientras el buscador tiene texto, la sección se oculta.
 
 #### Scenario: Orden por número de ventas
 - **DADO** (GIVEN) un producto vendido en 3 ventas y otro vendido en 2 ventas durante los últimos 7 días
@@ -58,6 +58,11 @@ La caja MUST mostrar accesos rápidos a hasta 6 productos activos: los vendidos 
 - **DADO** (GIVEN) un producto muy vendido que luego se desactivó
 - **CUANDO** (WHEN) se calculan los frecuentes para una sesión de vendedor
 - **ENTONCES** (THEN) ese producto no aparece y ninguno de los frecuentes incluye su costo
+
+#### Scenario: Producto agotado no aparece en frecuentes
+- **DADO** (GIVEN) "Gaseosa Inventada 500 ml", el producto vendido en más ventas de los últimos 7 días, con stock 0
+- **CUANDO** (WHEN) el vendedor abre la caja
+- **ENTONCES** (THEN) "Gaseosa Inventada 500 ml" no aparece entre los frecuentes y su lugar lo ocupa el siguiente producto con stock
 
 #### Scenario: Se ocultan al buscar
 - **DADO** (GIVEN) la caja con la sección "Frecuentes" visible
@@ -90,7 +95,7 @@ Al confirmar el cobro, el sistema MUST registrar la venta (con método, cliente 
 - **ENTONCES** (THEN) el botón "Cobrar" está deshabilitado y el servidor rechaza cualquier petición de cobro sin líneas sin registrar ninguna venta
 
 ### Requirement: Stock insuficiente bloquea la venta
-Si alguna línea pide más cantidad que el stock disponible, el sistema MUST rechazar la venta completa sin registrar nada. Muestra "No hay stock suficiente de X: quedan N" en la hoja de cobro y conserva el carrito y lo elegido en la hoja. Aplica igual a productos por unidad y por kg, sin tolerancia.
+Si alguna línea pide más cantidad que el stock disponible, el sistema MUST rechazar la venta completa sin registrar nada. Muestra "No hay stock suficiente de X: quedan N" en la hoja de cobro y conserva el carrito y lo elegido en la hoja. Aplica igual a productos por unidad y por kg, sin tolerancia, también cuando el stock bajó después de armar el carrito.
 
 #### Scenario: Producto por unidad sin stock suficiente
 - **DADO** (GIVEN) "Gaseosa Inventada 500 ml" con stock 2
@@ -102,6 +107,11 @@ Si alguna línea pide más cantidad que el stock disponible, el sistema MUST rec
 - **DADO** (GIVEN) "Pollo Inventado" por kg con stock 0,480 kg
 - **CUANDO** (WHEN) se confirma el cobro de un carrito con 0,500 kg
 - **ENTONCES** (THEN) el sistema muestra "No hay stock suficiente de Pollo Inventado: quedan 0,480 kg" y no registra la venta
+
+#### Scenario: Stock bajó después de armar el carrito
+- **DADO** (GIVEN) un carrito con 0,500 kg de "Pollo Inventado", armado cuando su stock era 0,500 kg
+- **CUANDO** (WHEN) desde otra sesión el dueño ajusta el stock en −0,020 kg y luego el vendedor confirma el cobro
+- **ENTONCES** (THEN) el sistema muestra "No hay stock suficiente de Pollo Inventado: quedan 0,480 kg", no registra la venta y conserva el carrito
 
 #### Scenario: Reintento tras el ajuste del dueño
 - **DADO** (GIVEN) una venta rechazada por stock insuficiente de un producto por kg y el carrito conservado
@@ -264,3 +274,37 @@ El panel "Kilos de X" MUST aceptar cantidades mayores que cero y con hasta 3 dec
 - **DADO** (GIVEN) el panel "Kilos de Pollo Inventado" abierto y "Gaseosa Inventada 500 ml" con código "2000000000015"
 - **CUANDO** (WHEN) el lector escribe "2000000000015" y Enter
 - **ENTONCES** (THEN) el panel de kilos se cancela sin agregar pollo y el carrito suma 1 "Gaseosa Inventada 500 ml"
+
+### Requirement: Productos agotados
+La caja MUST impedir agregar productos sin stock o cantidades mayores que el stock disponible. En los resultados de búsqueda, un producto con stock 0 muestra la etiqueta "Agotado" y su botón "Agregar" queda deshabilitado, con ese motivo visible. Escanear su código muestra "X está agotado" y no lo agrega. Si la cantidad de una línea superaría el stock (al escribirla, al volver a agregar el producto o al sumar kilos), queda en el máximo y se avisa "Solo quedan N".
+
+#### Scenario: Producto agotado en la búsqueda
+- **DADO** (GIVEN) "Atún Inventado 170 g" con stock 0
+- **CUANDO** (WHEN) el vendedor busca "atun"
+- **ENTONCES** (THEN) el resultado muestra la etiqueta "Agotado"
+- **Y** (AND) su botón "Agregar" está deshabilitado y el motivo "Agotado" queda asociado al botón para las tecnologías de asistencia
+
+#### Scenario: Escanear un producto agotado
+- **DADO** (GIVEN) "Gaseosa Inventada 500 ml" con código "2000000000015" y stock 0
+- **CUANDO** (WHEN) el vendedor escanea "2000000000015"
+- **ENTONCES** (THEN) ve "Gaseosa Inventada 500 ml está agotado", el carrito no cambia y el buscador queda vacío y con el foco
+
+#### Scenario: Cantidad mayor que el stock en un producto por unidad
+- **DADO** (GIVEN) una línea de "Gaseosa Inventada 500 ml" con stock 5
+- **CUANDO** (WHEN) el vendedor escribe la cantidad 8
+- **ENTONCES** (THEN) la cantidad queda en 5 y se avisa "Solo quedan 5"
+
+#### Scenario: Volver a agregar un producto en el máximo
+- **DADO** (GIVEN) una línea de "Gaseosa Inventada 500 ml" con cantidad 5 y stock 5
+- **CUANDO** (WHEN) el vendedor pulsa "Agregar" en el resultado o escanea su código
+- **ENTONCES** (THEN) la cantidad sigue en 5 y se avisa "Solo quedan 5"
+
+#### Scenario: Cantidad mayor que el stock en un producto por kg
+- **DADO** (GIVEN) una línea de "Pollo Inventado" con stock 0,480 kg
+- **CUANDO** (WHEN) el vendedor escribe la cantidad 0,500
+- **ENTONCES** (THEN) la cantidad queda en 0,480 y se avisa "Solo quedan 0,480 kg"
+
+#### Scenario: Kilos sumados que superan el stock
+- **DADO** (GIVEN) una línea de 0,400 kg de "Pollo Inventado" con stock 0,480 kg
+- **CUANDO** (WHEN) el vendedor escanea su código y escribe "0,250" en el panel de kilos
+- **ENTONCES** (THEN) la línea queda en 0,480 kg y se avisa "Solo quedan 0,480 kg"

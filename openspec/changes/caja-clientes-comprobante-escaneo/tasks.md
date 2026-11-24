@@ -57,6 +57,14 @@ Cada tarea está pensada para un bloque de 2 horas como máximo y dice cómo se 
   
   Verificar dejando anotados en esta tarea los hallazgos y sus correcciones, y con `npm test` y `npx playwright test` pasando.
 
+## 9. Productos agotados
+
+- [x] 9.1 Excluir de `productosFrecuentesParaCaja` los productos con stock 0 (D12). Verificar con una prueba unitaria del escenario "Producto agotado no aparece en frecuentes" y que las pruebas de frecuentes existentes siguen pasando.
+- [x] 9.2 Mostrar "Agotado" en los resultados con stock 0, con "Agregar" deshabilitado y el motivo asociado (`aria-describedby`), y el aviso "X está agotado" al escanear un producto con stock 0 (D12). Verificar con E2E los escenarios "Producto agotado en la búsqueda" y "Escanear un producto agotado".
+- [x] 9.3 Implementar `limitarAlStock` y aplicarla al escribir la cantidad, al volver a agregar y al sumar kilos, con el aviso "Solo quedan N" asociado a la línea (D12). Verificar con pruebas unitarias de `limitarAlStock` (unidad y kg) y con E2E los escenarios de cantidad por unidad, por kg, volver a agregar en el máximo y kilos sumados.
+- [x] 9.4 Rehacer la E2E "stock insuficiente por kg…" de `caja.spec.ts` según el escenario "Stock bajó después de armar el carrito": armar el carrito con 0,500 kg cuando el stock es 0,500, bajar el stock a 0,480 desde la sesión del dueño, confirmar y esperar el rechazo, y luego reajustar y reintentar. Revisar también las E2E que esperan 6 frecuentes o usan el primer frecuente. Verificar que `npx playwright test` pasa completo.
+- [x] 9.5 Revisión de seguridad de este grupo con el subagente `code-reviewer` y a mano: el stock sigue validándose en el servidor (ningún valor del cliente decide el cobro), `ProductoCaja` no gana campos nuevos y los avisos no filtran datos. Verificar dejando los hallazgos anotados en esta tarea y con `npm test` y `npx playwright test` pasando.
+
 ## Notas de implementación
 
 - **3.1:** si una petición de cobro llega sin `clienteId` o sin `comprobante`, el servidor usa "Cliente varios" y Boleta, los mismos valores por defecto de la caja. Un valor inválido se rechaza. El método de pago no tiene valor por defecto en el servidor ("Elige un método de pago").
@@ -67,3 +75,9 @@ Cada tarea está pensada para un bloque de 2 horas como máximo y dice cómo se 
   - **[important] corregido:** los errores de la búsqueda de productos se guardaban en el estado del cobro y, después del bloque 2, ya no se mostraban con la hoja cerrada. Ahora tienen su propio estado (`errorBusqueda`) y se muestran con `MensajeError` bajo el buscador.
   - **[nit] corregidos:** `registro.ts` importa `server-only`; el error del panel de kilos queda asociado a su campo (`aria-invalid` y `aria-describedby`); la búsqueda de clientes descarta respuestas de un texto anterior.
   - **[nit] pendientes** (mejoras fuera de la spec): deshabilitar "Confirmar cobro" mientras el total se recalcula o si la cotización falló (el servidor igual cobra el monto correcto o rechaza la venta), y anunciar con `aria-live` cada producto agregado por escaneo y el resultado de la búsqueda de clientes.
+- **9.5, resultado de la revisión de seguridad del grupo 9** (subagente `code-reviewer` y checklist a mano):
+  - Sin hallazgos de seguridad: el cobro sigue validando el stock en el servidor (`UPDATE … WHERE stock_milesimas >= ?`) y ni el tope ni el aviso se envían ni deciden la venta; `ProductoCaja` no gana campos; la única SQL modificada (`AND p.stock_milesimas > 0`) es una constante; los avisos solo usan nombre y stock, que la caja ya mostraba.
+  - **[important] corregido:** el aviso "Solo quedan N" se creaba junto con su región viva y los lectores de pantalla podían no anunciarlo. Ahora la región (`aria-live="polite"`) está siempre montada en cada línea, y el texto se reemplaza en cada recorte para que también se anuncie al repetirse. Una E2E verifica que la región existe vacía antes del recorte.
+  - **[nit] corregido:** volver a agregar un producto por kg ahora actualiza el stock conocido de su línea.
+  - **[nit] aceptado:** "agregar desde frecuentes" espera la cantidad "1" y "Tres columnas en celular" espera 6 frecuentes. Dependen del stock que dejan los datos de ejemplo y otras E2E; con la siembra actual pasan, pero si cambian los datos de ejemplo hay que revisarlas.
+  - Implementación: una línea nueva conserva la cantidad "1" cuando el stock alcanza, y solo se recorta (con aviso) si no alcanza. Al agregar un producto por kg con menos de 1 kg en stock, la línea queda en el stock disponible y avisa.

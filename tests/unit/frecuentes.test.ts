@@ -55,3 +55,22 @@ describe("productos frecuentes de la caja", () => {
     expect(() => productosFrecuentesParaCaja(db, null as never)).toThrow("No tienes permiso para esta acción");
   });
 });
+
+// Escenario "Producto agotado no aparece en frecuentes" (Requirement: Productos frecuentes en la caja).
+describe("frecuentes y productos agotados", () => {
+  it("el más vendido con stock 0 no aparece y su lugar lo ocupa el siguiente con stock", () => {
+    const db = crearDbPrueba();
+    const { dueno, vendedor } = crearUsuariosPrueba(db);
+    const gaseosa = productoPrueba(db, dueno, { nombre: "Gaseosa Inventada 500 ml", stockInicial: "3" });
+    const agua = productoPrueba(db, dueno, { nombre: "Agua Inventada", stockInicial: "10" });
+    const vender = (id: number) =>
+      cobrar(db, vendedor, { claveCobro: clave(), metodoPago: "efectivo", lineas: [{ productoId: id, cantidad: "1" }] }, AHORA);
+    vender(gaseosa);
+    vender(gaseosa);
+    vender(agua);
+    expect(productosFrecuentesParaCaja(db, vendedor, { ahora: AHORA }).map((p) => p.nombre)).toEqual(["Gaseosa Inventada 500 ml", "Agua Inventada"]);
+
+    vender(gaseosa); // la gaseosa queda con stock 0
+    expect(productosFrecuentesParaCaja(db, vendedor, { ahora: AHORA }).map((p) => p.nombre)).toEqual(["Agua Inventada"]);
+  });
+});
