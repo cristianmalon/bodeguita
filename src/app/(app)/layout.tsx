@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LogOut, Store } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { PieAutor } from "@/components/pie-autor";
 import { exigirUsuarioPagina } from "@/servidor/web/sesion";
 import { cerrarSesion } from "./acciones-sesion";
 
@@ -50,6 +51,7 @@ export default async function LayoutApp({ children }: { children: React.ReactNod
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+      <PieAutor />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Info, Store } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PieAutor } from "@/components/pie-autor";
 import { obtenerUsuarioActual } from "@/servidor/web/sesion";
 import { accesoSinClaveHabilitado } from "@/servidor/web/demo";
 import { AccesoDemo } from "./acceso-demo";
@@ -14,7 +15,8 @@ export default async function PaginaLogin() {
   const sinClave = accesoSinClaveHabilitado();
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-8">
+    <>
+    <main className="flex min-h-[calc(100vh-4rem)] items-center justify-center px-4 py-8">
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-2xl font-bold text-primary">
@@ -45,5 +47,7 @@ export default async function PaginaLogin() {
         </CardContent>
       </Card>
     </main>
+    <PieAutor />
+    </>
   );
 }
