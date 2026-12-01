@@ -118,7 +118,7 @@ La transacción corre con `READ COMMITTED`, el nivel por defecto.
   - `DATABASE_URL_LECTURA`: el asistente con `bodeguita_lectura`, por el pooler en 6543.
   - `DATABASE_URL_MIGRACIONES`: solo la usa una persona con Supabase CLI (`--db-url`). La app no la lee y no se configura en Vercel.
 - **Errores de configuración:** si falta una variable, la app lanza un error con el nombre de la variable y nunca con su valor.
-- **Región:** `vercel.json` fija `regions: ["gru1"]` (São Paulo), junto al proyecto de Supabase en `sa-east-1`. Un cobro hace unos 5 viajes fijos más 3 por producto distinto.
+- **Región:** `vercel.json` fija `regions: ["iad1"]` (Washington), junto al proyecto real de Supabase en `us-east-1`. El plan gratuito solo deja elegir "Americas" y asigna la región; si cambia, se cambia la de Vercel. Un cobro hace unos 5 viajes fijos más 3 por producto distinto.
 - **Alternativa descartada:** el modo sesión (5432) para la app. Con muchas instancias de función agota las conexiones del plan.
 
 ### D6. Todo asíncrono, sin cambiar las firmas de negocio

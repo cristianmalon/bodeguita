@@ -79,7 +79,7 @@ En `.env.local`, `DATABASE_URL_MIGRACIONES` es la cadena directa que muestra `su
 
 ## Despliegue (Supabase + Vercel)
 
-Usa dos proyectos de Supabase en la región `sa-east-1` (São Paulo): uno de **pruebas** y el **real**. Primero todo en el de pruebas.
+Usa dos proyectos de Supabase: uno de **pruebas** y el **real**. El plan gratuito solo deja elegir "Americas" y asigna la región (el real quedó en `us-east-1`). Primero todo en el de pruebas.
 
 1. **Migraciones:** `npx supabase db push --db-url "$DATABASE_URL_MIGRACIONES"`, con la cadena directa del proyecto en tu terminal (no en un archivo). Antes de cada migración futura, respalda con `npx supabase db dump --db-url … > respaldo.sql` fuera del repositorio.
 2. **Contraseñas de los roles:** en el editor SQL de Supabase, ejecuta `ALTER ROLE bodeguita_app WITH LOGIN PASSWORD '…';` y lo mismo para `bodeguita_lectura`, con contraseñas largas y aleatorias. No las guardes en ningún archivo. Después de cambiar la contraseña de un rol, el pooler puede rechazar durante unos instantes las primeras conexiones (`password authentication failed`), porque guarda en caché la anterior: reintenta y pasa.
@@ -87,7 +87,7 @@ Usa dos proyectos de Supabase en la región `sa-east-1` (São Paulo): uno de **p
 4. **Certificado:** descarga el certificado raíz de Supabase (Database Settings → SSL Configuration) y guárdalo como `certs/supabase-ca.crt`. Es público, no es un secreto. Sin él, la app no se conecta a la base remota.
 5. **Pruebas contra el proyecto de pruebas:** pon sus cadenas en `PRUEBAS_DATABASE_URL*` (y opcionalmente `PRUEBAS_SUPABASE_URL` y `PRUEBAS_SUPABASE_ANON_KEY` para revisar la Data API) y corre `npm run test:integracion`.
 6. **Dueño real:** con `DATABASE_URL` del proyecto real en tu terminal, `npm run db:crear-usuario`.
-7. **Vercel:** configura `DATABASE_URL` y `DATABASE_URL_LECTURA` (pooler en modo transacción, puerto 6543, usuario `rol.<ref-del-proyecto>`), `AUTH_SECRET` y las variables del asistente. `vercel.json` fija la región `gru1`, junto a la base. `DATABASE_URL_MIGRACIONES` no va en Vercel.
+7. **Vercel:** configura `DATABASE_URL` y `DATABASE_URL_LECTURA` (pooler en modo transacción, puerto 6543, usuario `rol.<ref-del-proyecto>`), `AUTH_SECRET` y las variables del asistente. `vercel.json` fija la región `iad1` (Washington), junto a la base en `us-east-1`: cada consulta cruza la red, así que la región de Vercel debe coincidir con la de la base. `DATABASE_URL_MIGRACIONES` no va en Vercel.
 
 ## Lector de código de barras
 
