@@ -18,33 +18,40 @@ export function hashToken(token: string): string {
   return createHmac("sha256", secreto()).update(token).digest("hex");
 }
 
-export function crearSesion(db: Db, usuarioId: number, ahora: Date = new Date()): { token: string; expiraEn: Date } {
+export async function crearSesion(
+  db: Db,
+  usuarioId: number,
+  ahora: Date = new Date(),
+): Promise<{ token: string; expiraEn: Date }> {
   const token = randomBytes(32).toString("base64url");
   const expiraEn = new Date(ahora.getTime() + DURACION_SESION_MS);
-  db.prepare("DELETE FROM sesiones WHERE expira_en <= ?").run(ahora.toISOString());
-  db.prepare("INSERT INTO sesiones (usuario_id, token_hash, expira_en, creado_en) VALUES (?, ?, ?, ?)").run(
+  await db.ejecutar("DELETE FROM sesiones WHERE expira_en <= $1", [ahora.toISOString()]);
+  await db.ejecutar("INSERT INTO sesiones (usuario_id, token_hash, expira_en, creado_en) VALUES ($1, $2, $3, $4)", [
     usuarioId,
     hashToken(token),
     expiraEn.toISOString(),
     ahora.toISOString(),
-  );
+  ]);
   return { token, expiraEn };
 }
 
 /** Usuario dueño de una sesión vigente, o null si el token no existe, expiró o fue cerrado. */
-export function usuarioDeToken(db: Db, token: string | undefined | null, ahora: Date = new Date()): Usuario | null {
+export async function usuarioDeToken(
+  db: Db,
+  token: string | undefined | null,
+  ahora: Date = new Date(),
+): Promise<Usuario | null> {
   if (!token || token.length > 200) return null;
-  const fila = db
-    .prepare(
-      `SELECT u.id, u.nombre, u.correo, u.rol
-         FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
-        WHERE s.token_hash = ? AND s.expira_en > ?`,
-    )
-    .get(hashToken(token), ahora.toISOString()) as Usuario | undefined;
+  const fila = await db.una<Usuario>(
+    `SELECT u.id, u.nombre, u.correo, u.rol
+       FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id
+      WHERE s.token_hash = $1 AND s.expira_en > $2`,
+    [hashToken(token), ahora.toISOString()],
+  );
   return fila ?? null;
 }
 
-export function cerrarSesion(db: Db, token: string | undefined | null): void {
+export async function cerrarSesion(db: Db, token: string | undefined | null): Promise<void> {
   if (!token) return;
-  db.prepare("DELETE FROM sesiones WHERE token_hash = ?").run(hashToken(token));
+  await db.ejecutar("DELETE FROM sesiones WHERE token_hash = $1", [hashToken(token)]);
 }

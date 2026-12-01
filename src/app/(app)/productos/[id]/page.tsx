@@ -11,6 +11,7 @@ import { formatearCantidad, milesimasATexto } from "@/servidor/dominio/cantidade
 import { centimosATexto, formatearSoles } from "@/servidor/dominio/dinero";
 import { formatearFechaHoraLima } from "@/servidor/dominio/fechas";
 import { historialProducto, obtenerProductoParaDueno } from "@/servidor/servicios/productos";
+import { cargarPagina } from "@/servidor/web/pagina";
 import { exigirUsuarioPagina } from "@/servidor/web/sesion";
 import { SinPermiso } from "../../sin-permiso";
 import { ajustarStockAccion, editarProductoAccion } from "../acciones";
@@ -34,9 +35,10 @@ export default async function PaginaProducto({
   const id = Number((await params).id);
   if (!Number.isSafeInteger(id) || id <= 0) notFound();
   const db = obtenerDb();
-  const producto = obtenerProductoParaDueno(db, usuario, id);
+  const [producto, historial] = await cargarPagina("producto", () =>
+    Promise.all([obtenerProductoParaDueno(db, usuario, id), historialProducto(db, usuario, id)]),
+  );
   if (!producto) notFound();
-  const historial = historialProducto(db, usuario, id);
   const creado = (await searchParams).creado === "1";
 
   return (

@@ -55,13 +55,13 @@ export async function consultarAsistente(db: Db, usuario: Usuario, entradaBruta:
     modo = config.modo;
 
     const hoy = fechaLima(deps.ahora ?? new Date());
-    const restantes = reservarCupo(db, usuario.id, hoy, config.limiteDiario);
+    const restantes = await reservarCupo(db, usuario.id, hoy, config.limiteDiario);
     if (restantes === null) throw new ErrorAsistente(MENSAJES_ASISTENTE.limite(config.limiteDiario), "limite");
 
     let texto: string;
     let tokens: { tokensEntrada?: number; tokensSalida?: number } = {};
     if (config.modo === "simulado") {
-      texto = responderSimulado(deps.lectura, entrada, hoy);
+      texto = await responderSimulado(deps.lectura, entrada, hoy);
     } else {
       if (!deps.crearModelo) throw new ErrorAsistente(MENSAJES_ASISTENTE.noConfigurado, "no_configurado");
       const real = await responderReal(deps.lectura, entrada, hoy, config, await deps.crearModelo(config));
@@ -79,7 +79,12 @@ export async function consultarAsistente(db: Db, usuario: Usuario, entradaBruta:
 }
 
 /** Preguntas que le quedan hoy al dueño (para mostrar al abrir el resumen). */
-export function preguntasRestantesHoy(db: Db, usuario: Usuario, env: Entorno = process.env, ahora: Date = new Date()): number {
+export async function preguntasRestantesHoy(
+  db: Db,
+  usuario: Usuario,
+  env: Entorno = process.env,
+  ahora: Date = new Date(),
+): Promise<number> {
   asegurarRol(usuario, "dueno");
   const lectura = leerConfigAsistente(env);
   const limite = lectura.ok ? lectura.config.limiteDiario : limiteDiarioVigente(env);

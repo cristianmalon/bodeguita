@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // better-sqlite3 es un módulo nativo: no se empaqueta, se carga desde node_modules.
-  serverExternalPackages: ["better-sqlite3"],
   poweredByHeader: false,
+  // Certificado raíz público de Supabase para verificar TLS en producción (src/servidor/db/tls.ts).
+  outputFileTracingIncludes: { "/**/*": ["./certs/supabase-ca.crt"] },
 };
 
 export default nextConfig;

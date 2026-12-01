@@ -9,6 +9,7 @@ import { obtenerDb } from "@/servidor/db/conexion";
 import { formatearCantidad } from "@/servidor/dominio/cantidades";
 import { formatearSoles } from "@/servidor/dominio/dinero";
 import { listarProductosParaDueno } from "@/servidor/servicios/productos";
+import { cargarPagina } from "@/servidor/web/pagina";
 import { exigirUsuarioPagina } from "@/servidor/web/sesion";
 import { SinPermiso } from "../sin-permiso";
 import { BadgeStockBajo } from "./badge-stock-bajo";
@@ -18,7 +19,7 @@ export default async function PaginaProductos({ searchParams }: { searchParams: 
   if (usuario.rol !== "dueno") return <SinPermiso />;
 
   const soloStockBajo = (await searchParams).stockBajo === "1";
-  const productos = listarProductosParaDueno(obtenerDb(), usuario, { soloStockBajo });
+  const productos = await cargarPagina("productos", () => listarProductosParaDueno(obtenerDb(), usuario, { soloStockBajo }));
 
   return (
     <div className="space-y-4">

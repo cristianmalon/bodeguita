@@ -55,17 +55,17 @@ export async function ajustarStockAccion(
   previo: EstadoFormulario,
   formulario: FormData,
 ): Promise<EstadoFormulario> {
-  const resultado = await ejecutarAccion(SOLO_DUENO, (usuario, db) => {
+  const resultado = await ejecutarAccion(SOLO_DUENO, async (usuario, db) => {
     const productoId = leerId(id);
-    const stock = ajustarStock(db, usuario, {
+    const stock = await ajustarStock(db, usuario, {
       productoId,
       cantidad: formulario.get("cantidad"),
       motivo: formulario.get("motivo"),
     });
-    const { unidad } = db.prepare("SELECT unidad_medida AS unidad FROM productos WHERE id = ?").get(productoId) as {
-      unidad: "unidad" | "kg";
-    };
-    return formatearCantidad(stock, unidad);
+    const fila = await db.una<{ unidad: "unidad" | "kg" }>("SELECT unidad_medida AS unidad FROM productos WHERE id = $1", [
+      productoId,
+    ]);
+    return formatearCantidad(stock, fila!.unidad);
   });
   if (!resultado.ok) return { error: resultado.error, version: previo.version };
   revalidatePath("/productos");

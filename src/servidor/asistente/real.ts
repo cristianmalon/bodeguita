@@ -110,15 +110,17 @@ export async function responderReal(
           if (llamada > MAX_VUELTAS_HERRAMIENTAS || respuesta.usosHerramienta.length === 0) {
             throw new ErrorAsistente(MENSAJES_ASISTENTE.rechazo, "rechazo");
           }
-          const resultados: ResultadoHerramienta[] = respuesta.usosHerramienta.map((uso) => {
-            const resultado = ejecutarHerramienta(lectura, uso.name, uso.input, hoy);
-            return {
+          // En orden, una consulta a la vez sobre la conexión de solo lectura.
+          const resultados: ResultadoHerramienta[] = [];
+          for (const uso of respuesta.usosHerramienta) {
+            const resultado = await ejecutarHerramienta(lectura, uso.name, uso.input, hoy);
+            resultados.push({
               type: "tool_result",
               tool_use_id: uso.id,
               content: JSON.stringify(resultado),
               ...("error" in resultado ? { is_error: true } : {}),
-            };
-          });
+            });
+          }
           mensajes.push({ role: "assistant", content: respuesta.bloques }, { role: "user", content: resultados });
           continue;
         }

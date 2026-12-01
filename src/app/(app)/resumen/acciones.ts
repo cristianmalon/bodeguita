@@ -21,7 +21,7 @@ export async function preguntarAsistenteAccion(entrada: unknown): Promise<Result
       try {
         return await consultarAsistente(db, usuario, entrada, { lectura: obtenerDbLectura(), crearModelo: crearModeloAnthropic });
       } catch (error) {
-        if (error instanceof ErrorAsistente) return { error: error.message, restantes: preguntasRestantesHoy(db, usuario) };
+        if (error instanceof ErrorAsistente) return { error: error.message, restantes: await preguntasRestantesHoy(db, usuario) };
         throw error;
       }
     },

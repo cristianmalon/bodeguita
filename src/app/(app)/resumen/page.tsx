@@ -9,6 +9,7 @@ import { formatearFechaLarga } from "@/servidor/dominio/fechas";
 import { NOMBRES_METODO_PAGO } from "@/servidor/dominio/pagos";
 import { preguntasRestantesHoy } from "@/servidor/asistente/servicio";
 import { resumenDelDia } from "@/servidor/servicios/resumen";
+import { cargarPagina } from "@/servidor/web/pagina";
 import { exigirUsuarioPagina } from "@/servidor/web/sesion";
 import { PanelAsistente } from "./panel-asistente";
 
@@ -20,7 +21,9 @@ import { PanelAsistente } from "./panel-asistente";
 export default async function PaginaResumen() {
   const usuario = await exigirUsuarioPagina();
   const db = obtenerDb();
-  const resumen = resumenDelDia(db, usuario);
+  const [resumen, restantes] = await cargarPagina("resumen", () =>
+    Promise.all([resumenDelDia(db, usuario), usuario.rol === "dueno" ? preguntasRestantesHoy(db, usuario) : Promise.resolve(0)]),
+  );
   const ganancia = "gananciaCentimos" in resumen ? resumen.gananciaCentimos : null;
 
   return (
@@ -117,7 +120,7 @@ export default async function PaginaResumen() {
         </CardContent>
       </Card>
 
-      {usuario.rol === "dueno" && <PanelAsistente restantesIniciales={preguntasRestantesHoy(db, usuario)} />}
+      {usuario.rol === "dueno" && <PanelAsistente restantesIniciales={restantes} />}
     </div>
   );
 }

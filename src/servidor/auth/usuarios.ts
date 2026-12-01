@@ -13,26 +13,27 @@ export function asegurarRol(usuario: Usuario | null | undefined, ...roles: Rol[]
   if (!usuario || !roles.includes(usuario.rol)) throw new ErrorPermiso();
 }
 
-export function crearUsuario(
+export async function crearUsuario(
   db: Db,
   datos: { nombre: string; correo: string; contrasena: string; rol: Rol },
   ahora: Date = new Date(),
-): number {
+): Promise<number> {
   if (!ROLES.includes(datos.rol)) throw new ErrorNegocio("Rol no válido");
   if (datos.contrasena.length < 8) throw new ErrorNegocio("La contraseña debe tener al menos 8 caracteres");
-  const resultado = db
-    .prepare(
-      "INSERT INTO usuarios (nombre, correo, hash_contrasena, rol, creado_en) VALUES (?, ?, ?, ?, ?)",
-    )
-    .run(datos.nombre.trim(), datos.correo.trim(), hashContrasena(datos.contrasena), datos.rol, ahora.toISOString());
-  return Number(resultado.lastInsertRowid);
+  const fila = await db.una<{ id: number }>(
+    "INSERT INTO usuarios (nombre, correo, hash_contrasena, rol, creado_en) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+    [datos.nombre.trim(), datos.correo.trim(), hashContrasena(datos.contrasena), datos.rol, ahora.toISOString()],
+  );
+  return fila!.id;
 }
 
 /** Devuelve el usuario si el correo y la contraseña coinciden; si no, null (sin decir cuál falló). */
-export function autenticar(db: Db, correo: string, contrasena: string): Usuario | null {
-  const fila = db
-    .prepare("SELECT id, nombre, correo, rol, hash_contrasena FROM usuarios WHERE correo = ?")
-    .get(String(correo ?? "").trim()) as (Usuario & { hash_contrasena: string }) | undefined;
+export async function autenticar(db: Db, correo: string, contrasena: string): Promise<Usuario | null> {
+  // Correo sin distinguir mayúsculas, como el índice único usuarios_correo_key.
+  const fila = await db.una<Usuario & { hash_contrasena: string }>(
+    "SELECT id, nombre, correo, rol, hash_contrasena FROM usuarios WHERE lower(correo) = lower($1)",
+    [String(correo ?? "").trim()],
+  );
   if (!fila) {
     verificarContrasena(String(contrasena ?? ""), hashFicticio());
     return null;

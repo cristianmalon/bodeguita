@@ -3,20 +3,23 @@
  * Las ventas se registran con el mismo servicio de cobro que usa la caja, así que el stock,
  * los movimientos y las copias de precio y costo quedan coherentes.
  *
- * Uso: npm run db:sembrar            (pide confirmación si la base ya existe)
+ * Solo corre contra una base LOCAL (Supabase CLI): con cualquier otro host termina con error antes
+ * de conectarse, también con --si (design D8). Borra los datos con DELETE (el rol de la app no tiene
+ * TRUNCATE) y conserva "Cliente varios". El esquema lo crean las migraciones, no este script.
+ *
+ * Uso: npm run db:sembrar            (pide confirmación si la base tiene datos)
  *      npm run db:sembrar -- --si    (no pregunta; útil para pruebas)
  */
-import fs from "node:fs";
-import path from "node:path";
 import readline from "node:readline/promises";
-import { abrirDb, rutaDesdeEntorno } from "../src/servidor/db/conexion";
+import { crearDbPg, crearPool, type Db } from "../src/servidor/db/conexion";
+import { BORRADO_EN_ORDEN, motivoParaNoSembrar } from "./soporte/siembra";
 import { crearUsuario, type Usuario } from "../src/servidor/auth/usuarios";
 import { crearProducto } from "../src/servidor/servicios/productos";
 import { crearCliente } from "../src/servidor/servicios/clientes";
 import { ajustarStock, productosDescuadrados } from "../src/servidor/servicios/inventario";
 import { cobrar } from "../src/servidor/servicios/cobro";
 import { resumenDelDia } from "../src/servidor/servicios/resumen";
-import { ErrorStockInsuficiente } from "../src/servidor/dominio/errores";
+import { ErrorNegocio, ErrorStockInsuficiente } from "../src/servidor/dominio/errores";
 import { fechaLima, instanteDesdeHoraLima, sumarDias } from "../src/servidor/dominio/fechas";
 import { formatearSoles } from "../src/servidor/dominio/dinero";
 import type { MetodoPago } from "../src/servidor/dominio/pagos";
@@ -123,14 +126,15 @@ function variable(nombre: string): string {
   return valor;
 }
 
-async function confirmarBorrado(ruta: string): Promise<boolean> {
-  if (!fs.existsSync(ruta) || process.argv.includes("--si")) return true;
+async function confirmarBorrado(db: Db): Promise<boolean> {
+  const fila = await db.una<{ n: number }>("SELECT (SELECT COUNT(*) FROM usuarios) + (SELECT COUNT(*) FROM productos) AS n");
+  if (fila?.n === 0 || process.argv.includes("--si")) return true;
   if (!process.stdin.isTTY) {
-    console.error(`La base ${ruta} ya existe. Ejecuta con --si para reemplazarla.`);
+    console.error("La base local ya tiene datos. Ejecuta con --si para reemplazarlos.");
     return false;
   }
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const respuesta = await rl.question(`Se borrará la base ${ruta} y todos sus datos. ¿Continuar? (s/N) `);
+  const respuesta = await rl.question("Se borrarán todos los datos de la base local. ¿Continuar? (s/N) ");
   rl.close();
   return /^s(i|í)?$/i.test(respuesta.trim());
 }
@@ -142,43 +146,49 @@ async function main() {
     vendedorCorreo: variable("E2E_VENDEDOR_EMAIL"),
     vendedorClave: variable("E2E_VENDEDOR_PASSWORD"),
   };
-  const ruta = rutaDesdeEntorno();
-  if (!(await confirmarBorrado(ruta))) {
+  const cadena = process.env.DATABASE_URL?.trim();
+  const motivo = motivoParaNoSembrar(cadena);
+  if (motivo) {
+    console.error(motivo);
+    process.exit(1);
+  }
+  const pool = crearPool(cadena!, { max: 1 });
+  const db = crearDbPg(pool);
+  if (!(await confirmarBorrado(db))) {
+    await pool.end();
     console.log("Cancelado. No se modificó nada.");
     process.exit(1);
   }
-  for (const sufijo of ["", "-wal", "-shm"]) fs.rmSync(`${ruta}${sufijo}`, { force: true });
+  await db.transaccion(async (tx) => {
+    for (const sentencia of BORRADO_EN_ORDEN) await tx.ejecutar(sentencia);
+  });
 
-  const db = abrirDb(ruta);
   const azar = generador(20261123);
   const ahora = new Date();
   const hoy = fechaLima(ahora);
   const inicio = instanteDesdeHoraLima(sumarDias(hoy, -7), 6);
 
-  const idDueno = crearUsuario(db, { nombre: "Dueña Inventada", correo: credenciales.duenoCorreo, contrasena: credenciales.duenoClave, rol: "dueno" }, inicio);
-  const idVendedor = crearUsuario(db, { nombre: "Vendedor Inventado", correo: credenciales.vendedorCorreo, contrasena: credenciales.vendedorClave, rol: "vendedor" }, inicio);
+  const idDueno = await crearUsuario(db, { nombre: "Dueña Inventada", correo: credenciales.duenoCorreo, contrasena: credenciales.duenoClave, rol: "dueno" }, inicio);
+  const idVendedor = await crearUsuario(db, { nombre: "Vendedor Inventado", correo: credenciales.vendedorCorreo, contrasena: credenciales.vendedorClave, rol: "vendedor" }, inicio);
   const dueno: Usuario = { id: idDueno, nombre: "Dueña Inventada", correo: credenciales.duenoCorreo, rol: "dueno" };
   const vendedor: Usuario = { id: idVendedor, nombre: "Vendedor Inventado", correo: credenciales.vendedorCorreo, rol: "vendedor" };
 
-  const productos = PRODUCTOS.map((p) => ({
-    ...p,
-    id: crearProducto(
-      db,
-      dueno,
-      {
-        nombre: p.nombre,
-        unidad: p.unidad,
-        precio: p.precio,
-        costo: p.costo,
-        stockMinimo: p.minimo,
-        stockInicial: p.inicial,
-        codigoBarras: CODIGOS[p.nombre] ? codigoEan13(CODIGOS[p.nombre]) : "",
-      },
-      inicio,
-    ),
-  }));
+  const productos: (Semilla & { id: number })[] = [];
+  for (const p of PRODUCTOS) {
+    const datos = {
+      nombre: p.nombre,
+      unidad: p.unidad,
+      precio: p.precio,
+      costo: p.costo,
+      stockMinimo: p.minimo,
+      stockInicial: p.inicial,
+      codigoBarras: CODIGOS[p.nombre] ? codigoEan13(CODIGOS[p.nombre]) : "",
+    };
+    productos.push({ ...p, id: await crearProducto(db, dueno, datos, inicio) });
+  }
 
-  const clientes = CLIENTES.map((c) => ({ ...crearCliente(db, dueno, c, inicio), ruc: c.documento.length === 11 }));
+  const clientes = [];
+  for (const c of CLIENTES) clientes.push({ ...(await crearCliente(db, dueno, c, inicio)), ruc: c.documento.length === 11 });
   const conRuc = clientes.filter((c) => c.ruc);
   const conDni = clientes.filter((c) => !c.ruc);
 
@@ -193,19 +203,20 @@ async function main() {
       // Reposición a media semana (salvo algunos productos, para que haya stock bajo).
       for (const p of productos) {
         if (SIN_REPOSICION.has(p.nombre)) continue;
-        const stock = (db.prepare("SELECT stock_milesimas AS s FROM productos WHERE id = ?").get(p.id) as { s: number }).s;
+        const { s: stock } = (await db.una<{ s: number }>("SELECT stock_milesimas AS s FROM productos WHERE id = $1", [p.id]))!;
         const minimo = Number(p.minimo.replace(",", ".")) * 1000;
         if (stock < minimo * 2) {
-          ajustarStock(db, dueno, { productoId: p.id, cantidad: p.unidad === "kg" ? `${p.minimo},000` : String(Number(p.minimo) * 3), motivo: "Reposición" }, instanteDesdeHoraLima(fecha, 7, 15));
+          await ajustarStock(db, dueno, { productoId: p.id, cantidad: p.unidad === "kg" ? `${p.minimo},000` : String(Number(p.minimo) * 3), motivo: "Reposición" }, instanteDesdeHoraLima(fecha, 7, 15));
         }
       }
     }
     if (dias === -1) {
       const pollo = productos.find((p) => p.nombre === "Pollo Inventado")!;
       try {
-        ajustarStock(db, dueno, { productoId: pollo.id, cantidad: "-0,050", motivo: "Diferencia de balanza" }, instanteDesdeHoraLima(fecha, 21, 50));
-      } catch {
+        await ajustarStock(db, dueno, { productoId: pollo.id, cantidad: "-0,050", motivo: "Diferencia de balanza" }, instanteDesdeHoraLima(fecha, 21, 50));
+      } catch (error) {
         // si ya no queda pollo, no hay nada que ajustar
+        if (!(error instanceof ErrorNegocio)) throw error;
       }
     }
 
@@ -220,7 +231,7 @@ async function main() {
     const cantidadVentas = Math.max(1, Math.round(azar.entero(14, 24) * ((minutoFin - desde) / (minutoFinDia - minutoInicio))));
     const minutos = Array.from({ length: cantidadVentas }, () => azar.entero(desde, minutoFin)).sort((a, b) => a - b);
 
-    minutos.forEach((minuto, i) => {
+    for (const [i, minuto] of minutos.entries()) {
       const lineas = Array.from({ length: azar.entero(1, 4) }, () => {
         const p = azar.elegir(productos);
         const cantidad = p.unidad === "kg" ? `${azar.entero(0, 1)},${String(azar.entero(5, 99) * 10).padStart(3, "0")}` : String(azar.entero(1, 3));
@@ -235,7 +246,7 @@ async function main() {
             ? [azar.elegir(conDni).id, "boleta"]
             : [ID_CLIENTE_VARIOS, "boleta"];
       try {
-        cobrar(
+        await cobrar(
           db,
           azar.siguiente() < 0.8 ? vendedor : dueno,
           {
@@ -252,21 +263,21 @@ async function main() {
         if (!(error instanceof ErrorStockInsuficiente)) throw error;
         rechazadas++;
       }
-    });
+    }
   }
 
-  const descuadrados = productosDescuadrados(db);
-  const negativos = (db.prepare("SELECT COUNT(*) AS n FROM productos WHERE stock_milesimas < 0").get() as { n: number }).n;
-  const facturasSinRuc = (
-    db.prepare("SELECT COUNT(*) AS n FROM ventas WHERE tipo_comprobante = 'factura' AND length(coalesce(cliente_documento, '')) <> 11").get() as { n: number }
-  ).n;
-  const comprobantes = db
-    .prepare("SELECT tipo_comprobante AS t, COUNT(*) AS n FROM ventas GROUP BY tipo_comprobante ORDER BY t")
-    .all() as { t: string; n: number }[];
-  const resumen = resumenDelDia(db, dueno, hoy);
-  db.close();
+  const descuadrados = await productosDescuadrados(db);
+  const { n: negativos } = (await db.una<{ n: number }>("SELECT COUNT(*) AS n FROM productos WHERE stock_milesimas < 0"))!;
+  const { n: facturasSinRuc } = (await db.una<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM ventas WHERE tipo_comprobante = 'factura' AND length(coalesce(cliente_documento, '')) <> 11",
+  ))!;
+  const comprobantes = await db.consultar<{ t: string; n: number }>(
+    "SELECT tipo_comprobante AS t, COUNT(*) AS n FROM ventas GROUP BY tipo_comprobante ORDER BY t",
+  );
+  const resumen = await resumenDelDia(db, dueno, hoy);
+  await pool.end();
 
-  console.log(`Base de datos: ${path.relative(process.cwd(), ruta)}`);
+  console.log("Base de datos: local");
   console.log(`Usuarios: 2 · Productos: ${productos.length} · Ventas: ${ventas} (rechazadas por stock: ${rechazadas})`);
   console.log(`Hoy (${hoy}): ${resumen.numeroVentas} ventas por ${formatearSoles(resumen.totalCentimos)} · stock bajo: ${resumen.stockBajo.length}`);
   console.log(`Consistencia: ${descuadrados.length === 0 ? "OK" : `${descuadrados.length} productos descuadrados`} · stock negativo: ${negativos}`);
@@ -274,7 +285,9 @@ async function main() {
   if (descuadrados.length > 0 || negativos > 0 || facturasSinRuc > 0) process.exit(1);
 }
 
-main().catch((error) => {
-  console.error(error);
+main().catch((error: unknown) => {
+  // Solo el tipo y el código: el mensaje de un error de Postgres puede traer valores (design D7).
+  const codigo = error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : "";
+  console.error(`La siembra falló: ${error instanceof Error ? error.name : "error"}${codigo ? ` (código ${codigo})` : ""}`);
   process.exit(1);
 });

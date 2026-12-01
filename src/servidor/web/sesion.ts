@@ -6,6 +6,7 @@ import { obtenerDb } from "../db/conexion";
 import { usuarioDeToken } from "../auth/sesiones";
 import type { Rol, Usuario } from "../auth/usuarios";
 import { ErrorPermiso, MENSAJE_SIN_SESION } from "../dominio/errores";
+import { cargarPagina } from "./pagina";
 
 export const COOKIE_SESION = "bodeguita_sesion";
 
@@ -17,7 +18,8 @@ export const obtenerUsuarioActual = cache(async (): Promise<Usuario | null> => {
 
 /** Para páginas: redirige al inicio de sesión si no hay sesión válida. */
 export async function exigirUsuarioPagina(): Promise<Usuario> {
-  const usuario = await obtenerUsuarioActual();
+  // Un error de la base aquí se registra sin datos (design D7); en las acciones lo hace ejecutarAccion.
+  const usuario = await cargarPagina("sesion", obtenerUsuarioActual);
   if (!usuario) redirect("/login");
   return usuario;
 }

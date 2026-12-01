@@ -9,17 +9,19 @@
     "lint": "next lint",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "db:migrar": "tsx --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/migrar.ts",
-    "db:sembrar": "tsx --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/sembrar.ts"
+    "db:sembrar": "tsx --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/sembrar.ts",
+    "db:roles-locales": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/roles-locales.ts",
+    "db:crear-usuario": "tsx --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/crear-usuario.ts",
+    "test:integracion": "vitest run --config vitest.integracion.config.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.6.0",
     "@base-ui/react": "^1.9.0",
-    "better-sqlite3": "^13.2.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.78.0",
     "next": "^15.5.29",
+    "pg": "8.23.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "server-only": "^0.0.1",
@@ -27,12 +29,14 @@
     "tw-animate-css": "^1.4.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.16",
     "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.20.5",
+    "@types/pg": "8.23.1",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "supabase": "3.1.0",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",
