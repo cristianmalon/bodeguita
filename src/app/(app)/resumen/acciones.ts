@@ -2,12 +2,13 @@
 
 import { obtenerDbLectura } from "@/servidor/db/lectura";
 import { ErrorAsistente } from "@/servidor/asistente/errores";
+import type { Grafico } from "@/servidor/asistente/graficos";
 import { crearModeloAnthropic } from "@/servidor/asistente/modelo-anthropic";
 import { consultarAsistente, preguntasRestantesHoy } from "@/servidor/asistente/servicio";
 import { ejecutarAccion } from "@/servidor/web/accion";
 import type { Resultado } from "@/servidor/web/resultado";
 
-export type RespuestaPanel = { respuesta: string; restantes: number } | { error: string; restantes: number };
+export type RespuestaPanel = { respuesta: string; graficos: Grafico[]; restantes: number } | { error: string; restantes: number };
 
 /**
  * Única entrada del asistente. `ejecutarAccion(["dueno"])` valida la sesión y el rol antes de todo,

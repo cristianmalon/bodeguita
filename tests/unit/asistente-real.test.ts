@@ -90,7 +90,7 @@ describe("bucle con herramientas", () => {
       respuesta({ texto: "La ganancia de hoy es S/ 1,40.", tokensEntrada: 300, tokensSalida: 30 }),
     ]);
     const r = await responderReal(lectura, { tipo: "rapida", id: "ganancia_hoy" }, HOY, CONFIG, modelo);
-    expect(r).toEqual({ texto: "La ganancia de hoy es S/ 1,40.", tokensEntrada: 400, tokensSalida: 50 });
+    expect(r).toEqual({ texto: "La ganancia de hoy es S/ 1,40.", graficos: [], tokensEntrada: 400, tokensSalida: 50 });
     const [, segunda] = peticiones;
     expect(segunda.mensajes).toHaveLength(3);
     expect(segunda.mensajes[1]).toEqual({ role: "assistant", content: usoHerramienta("uso-1", "ganancia", {}).bloques.slice(0, 1).concat([

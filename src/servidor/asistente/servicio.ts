@@ -5,6 +5,7 @@ import { fechaLima } from "../dominio/fechas";
 import { leerConfigAsistente, limiteDiarioVigente, type ConfigAsistente } from "./config";
 import { validarEntrada, type TipoEntrada } from "./entrada";
 import { ErrorAsistente, MENSAJES_ASISTENTE } from "./errores";
+import type { Grafico } from "./graficos";
 import { preguntasRestantes, reservarCupo } from "./limite";
 import type { ModeloAsistente } from "./modelo";
 import { responderReal } from "./real";
@@ -22,7 +23,7 @@ export type DependenciasAsistente = {
   ahora?: Date;
 };
 
-export type RespuestaAsistente = { respuesta: string; restantes: number };
+export type RespuestaAsistente = { respuesta: string; graficos: Grafico[]; restantes: number };
 
 /** Patrones de secretos que nunca pueden salir en una respuesta (design D8). */
 const PATRON_CLAVE_ANTHROPIC = /sk-ant-[A-Za-z0-9_-]{8,}/;
@@ -59,19 +60,22 @@ export async function consultarAsistente(db: Db, usuario: Usuario, entradaBruta:
     if (restantes === null) throw new ErrorAsistente(MENSAJES_ASISTENTE.limite(config.limiteDiario), "limite");
 
     let texto: string;
+    let graficos: Grafico[];
     let tokens: { tokensEntrada?: number; tokensSalida?: number } = {};
     if (config.modo === "simulado") {
-      texto = await responderSimulado(deps.lectura, entrada, hoy);
+      ({ texto, graficos } = await responderSimulado(deps.lectura, entrada, hoy));
     } else {
       if (!deps.crearModelo) throw new ErrorAsistente(MENSAJES_ASISTENTE.noConfigurado, "no_configurado");
       const real = await responderReal(deps.lectura, entrada, hoy, config, await deps.crearModelo(config));
       texto = real.texto;
+      graficos = real.graficos;
       tokens = { tokensEntrada: real.tokensEntrada, tokensSalida: real.tokensSalida };
     }
 
-    if (contieneSecreto(texto, env)) throw new ErrorAsistente(MENSAJES_ASISTENTE.rechazo, "rechazo");
+    // Los rótulos de los gráficos (nombres de productos) también se revisan.
+    if (contieneSecreto(texto, env) || contieneSecreto(JSON.stringify(graficos), env)) throw new ErrorAsistente(MENSAJES_ASISTENTE.rechazo, "rechazo");
     registrarUsoAsistente({ tipo, modo, resultado: "ok", ...tokens });
-    return { respuesta: texto, restantes };
+    return { respuesta: texto, graficos, restantes };
   } catch (error) {
     registrarUsoAsistente({ tipo, modo, resultado: error instanceof ErrorAsistente ? error.resultado : "error" });
     throw error;

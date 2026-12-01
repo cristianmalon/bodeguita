@@ -4,6 +4,7 @@ import type { ConfigAsistente } from "./config";
 import { ejecutarHerramienta, ultimos7Dias } from "./consultas";
 import type { EntradaAsistente } from "./entrada";
 import { ErrorAsistente, MENSAJES_ASISTENTE } from "./errores";
+import { graficosDeConsulta, juntarGraficos, type Grafico } from "./graficos";
 import { HERRAMIENTAS } from "./herramientas";
 import type { MensajeModelo, ModeloAsistente, ResultadoHerramienta } from "./modelo";
 
@@ -55,7 +56,7 @@ export function textoPregunta(entrada: EntradaAsistente, hoy: string): string {
   return "";
 }
 
-export type RespuestaReal = { texto: string; tokensEntrada: number; tokensSalida: number };
+export type RespuestaReal = { texto: string; graficos: Grafico[]; tokensEntrada: number; tokensSalida: number };
 
 /**
  * Bucle de herramientas acotado (design D4): plazo total con AbortController, máximo 4 vueltas
@@ -74,6 +75,8 @@ export async function responderReal(
   const mensajes: MensajeModelo[] = [{ role: "user", content: textoPregunta(entrada, hoy) }];
   let tokensEntrada = 0;
   let tokensSalida = 0;
+  // Gráficos armados con los resultados de las consultas que pidió el modelo, no con su texto.
+  const graficos: Grafico[] = [];
 
   try {
     for (let llamada = 1; llamada <= MAX_VUELTAS_HERRAMIENTAS + 1; llamada++) {
@@ -114,6 +117,7 @@ export async function responderReal(
           const resultados: ResultadoHerramienta[] = [];
           for (const uso of respuesta.usosHerramienta) {
             const resultado = await ejecutarHerramienta(lectura, uso.name, uso.input, hoy);
+            graficos.push(...graficosDeConsulta(uso.name, resultado));
             resultados.push({
               type: "tool_result",
               tool_use_id: uso.id,
@@ -127,7 +131,7 @@ export async function responderReal(
         default: {
           const texto = respuesta.texto.trim();
           if (texto === "") throw new ErrorAsistente(MENSAJES_ASISTENTE.rechazo, "rechazo");
-          return { texto, tokensEntrada, tokensSalida };
+          return { texto, graficos: juntarGraficos(graficos), tokensEntrada, tokensSalida };
         }
       }
     }

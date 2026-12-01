@@ -14,6 +14,7 @@ import {
   type ResultadoVentasPorHora,
 } from "./consultas";
 import type { EntradaAsistente, PeriodoReporte } from "./entrada";
+import { graficosDeConsulta, juntarGraficos, type Grafico } from "./graficos";
 
 /**
  * Modo simulado (LLM_MOCK=true, design D6): textos fijos armados con los resultados de las
@@ -34,8 +35,15 @@ function exigir<T extends object>(r: T | ErrorConsulta): T {
   return r;
 }
 
-async function lineasMasVendidos(db: Db, p: Periodo, hoy: string): Promise<string[]> {
-  const r = exigir(await masVendidos(db, { ...p, limite: 5 }, hoy));
+/** Gráficos de la respuesta en curso: cada consulta agrega el suyo, igual que en el modo real. */
+type Graficos = Grafico[];
+function anotar<T extends object>(g: Graficos, nombre: string, r: T): T {
+  g.push(...graficosDeConsulta(nombre, r));
+  return r;
+}
+
+async function lineasMasVendidos(db: Db, p: Periodo, hoy: string, g: Graficos): Promise<string[]> {
+  const r = anotar(g, "mas_vendidos", exigir(await masVendidos(db, { ...p, limite: 5 }, hoy)));
   return r.productos.map((x, i) => `${i + 1}. ${x.nombre}: ${x.importe} (${x.cantidad})`);
 }
 
@@ -52,24 +60,24 @@ function lineasReponer(r: ResultadoStockBajo): string[] {
   return r.productos.map((x) => `- ${x.nombre}: stock ${x.stock}, mínimo ${x.minimo}`);
 }
 
-async function masVendidosSemana(db: Db, hoy: string): Promise<string> {
+async function masVendidosSemana(db: Db, hoy: string, g: Graficos): Promise<string> {
   const p = ultimos7Dias(hoy);
-  const lineas = await lineasMasVendidos(db, p, hoy);
+  const lineas = await lineasMasVendidos(db, p, hoy, g);
   if (lineas.length === 0) return sinVentas(p);
   return [`Más vendidos ${textoPeriodo(p)}:`, ...lineas].join("\n");
 }
 
-async function horasMasVentas(db: Db, hoy: string): Promise<string> {
+async function horasMasVentas(db: Db, hoy: string, g: Graficos): Promise<string> {
   const p = ultimos7Dias(hoy);
-  const r = exigir(await ventasPorHora(db, p, hoy));
+  const r = anotar(g, "ventas_por_hora", exigir(await ventasPorHora(db, p, hoy)));
   if (r.sinDatos) return sinVentas(p);
   return [`Horas de más ventas ${textoPeriodo(p)} (hora de Lima):`, ...horasPico(r).map((f, i) => `${i + 1}. ${f.hora}: ${lineaVentas(f.ventas)}, ${f.importe}`)].join(
     "\n",
   );
 }
 
-async function queReponer(db: Db): Promise<string> {
-  const r = await stockBajo(db);
+async function queReponer(db: Db, g: Graficos): Promise<string> {
+  const r = anotar(g, "stock_bajo", await stockBajo(db));
   if (r.sinDatos) return "Ningún producto activo tiene stock bajo.";
   return ["Productos por reponer (stock igual o menor a su mínimo):", ...lineasReponer(r)].join("\n");
 }
@@ -80,7 +88,7 @@ async function gananciaHoy(db: Db, hoy: string): Promise<string> {
   return `Ganancia de hoy (${fechaCorta(hoy)}): ${r.ganancia}.`;
 }
 
-async function reporte(db: Db, periodo: PeriodoReporte, hoy: string): Promise<string> {
+async function reporte(db: Db, periodo: PeriodoReporte, hoy: string, g: Graficos): Promise<string> {
   const p: Periodo = periodo === "hoy" ? { desde: hoy, hasta: hoy } : ultimos7Dias(hoy);
   const titulo = periodo === "hoy" ? `Reporte de hoy (${fechaCorta(hoy)})` : `Reporte de los últimos 7 días (${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)})`;
   const rango = exigir(await ventasPorRango(db, p, hoy));
@@ -91,14 +99,15 @@ async function reporte(db: Db, periodo: PeriodoReporte, hoy: string): Promise<st
   if (rango.sinDatos) {
     partes.push("", sinVentas(p));
   } else {
-    const horas = exigir(await ventasPorHora(db, p, hoy));
-    const top = exigir(await masVendidos(db, { ...p, limite: 5 }, hoy));
-    const g = exigir(await ganancia(db, p, hoy));
+    const top = anotar(g, "mas_vendidos", exigir(await masVendidos(db, { ...p, limite: 5 }, hoy)));
+    anotar(g, "ventas_por_rango", rango);
+    const horas = anotar(g, "ventas_por_hora", exigir(await ventasPorHora(db, p, hoy)));
+    const gan = exigir(await ganancia(db, p, hoy));
     const pico = horasPico(horas);
     partes.push("", `Ventas: ${rango.total} en ${lineaVentas(rango.numeroVentas)}.`);
     partes.push("", "Más vendidos:", ...top.productos.map((x, i) => `${i + 1}. ${x.nombre}: ${x.importe} (${x.cantidad})`));
     partes.push("", "Horas de más ventas (hora de Lima):", ...pico.map((f) => `- ${f.hora}: ${lineaVentas(f.ventas)}, ${f.importe}`));
-    partes.push("", `Ganancia: ${g.ganancia}.`);
+    partes.push("", `Ganancia: ${gan.ganancia}.`);
     if (pico[0]) sugerencias.push(`Refuerza la atención entre las ${pico[0].hora}, la hora con más ventas.`);
     const primero = top.productos[0];
     if (primero && reponer.productos.some((x) => x.nombre === primero.nombre)) {
@@ -113,41 +122,47 @@ async function reporte(db: Db, periodo: PeriodoReporte, hoy: string): Promise<st
 }
 
 /** Palabras clave en orden de prioridad: primero lo que el asistente nunca hace. */
-const REGLAS: { prefijos: string[]; responder: (db: Db, hoy: string) => Promise<string> }[] = [
+const REGLAS: { prefijos: string[]; responder: (db: Db, hoy: string, g: Graficos) => Promise<string> }[] = [
   { prefijos: ["clave", "secret", "contrasena", "token", "password"], responder: async () => TEXTO_SIN_CLAVES },
   { prefijos: ["baja", "sube", "cambia", "borra", "elimina", "registra", "agrega", "ajusta"], responder: async () => TEXTO_SOLO_CONSULTA },
   { prefijos: ["vendid", "producto"], responder: masVendidosSemana },
   { prefijos: ["hora"], responder: horasMasVentas },
-  { prefijos: ["repon", "stock", "falta"], responder: (db) => queReponer(db) },
+  { prefijos: ["repon", "stock", "falta"], responder: (db, _hoy, g) => queReponer(db, g) },
   { prefijos: ["ganan", "utilidad"], responder: gananciaHoy },
 ];
 
-async function responderLibre(db: Db, texto: string, hoy: string): Promise<string> {
+async function responderLibre(db: Db, texto: string, hoy: string, g: Graficos): Promise<string> {
   const palabras = normalizarBusqueda(texto)
     .split(/[^a-z0-9ñ]+/)
     .filter(Boolean);
   const regla = REGLAS.find((r) => palabras.some((p) => r.prefijos.some((pref) => p.startsWith(pref))));
-  return regla ? await regla.responder(db, hoy) : TEXTO_NO_TENGO_DATOS;
+  return regla ? await regla.responder(db, hoy, g) : TEXTO_NO_TENGO_DATOS;
 }
 
-export async function responderSimulado(db: Db, entrada: EntradaAsistente, hoy: string): Promise<string> {
+export async function responderSimulado(db: Db, entrada: EntradaAsistente, hoy: string): Promise<{ texto: string; graficos: Grafico[] }> {
+  const g: Graficos = [];
+  const texto = await textoSimulado(db, entrada, hoy, g);
+  return { texto, graficos: juntarGraficos(g) };
+}
+
+async function textoSimulado(db: Db, entrada: EntradaAsistente, hoy: string, g: Graficos): Promise<string> {
   switch (entrada.tipo) {
     case "rapida":
       switch (entrada.id) {
         case "mas_vendidos_semana":
-          return await masVendidosSemana(db, hoy);
+          return await masVendidosSemana(db, hoy, g);
         case "horas_mas_ventas":
-          return await horasMasVentas(db, hoy);
+          return await horasMasVentas(db, hoy, g);
         case "que_reponer":
-          return await queReponer(db);
+          return await queReponer(db, g);
         case "ganancia_hoy":
           return await gananciaHoy(db, hoy);
       }
       break;
     case "reporte":
-      return await reporte(db, entrada.periodo, hoy);
+      return await reporte(db, entrada.periodo, hoy, g);
     case "libre":
-      return await responderLibre(db, entrada.texto, hoy);
+      return await responderLibre(db, entrada.texto, hoy, g);
   }
   return TEXTO_NO_TENGO_DATOS;
 }

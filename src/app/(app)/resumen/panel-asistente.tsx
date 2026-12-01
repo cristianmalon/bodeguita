@@ -16,6 +16,8 @@ import {
 } from "@/servidor/asistente/entrada";
 import { OpcionesRadio } from "../caja/opciones-radio";
 import { preguntarAsistenteAccion } from "./acciones";
+import { GraficosAsistente } from "./graficos-asistente";
+import type { Grafico } from "@/servidor/asistente/graficos";
 
 /**
  * Panel del asistente (solo se monta para el dueño). La respuesta se muestra como TEXTO: React
@@ -24,6 +26,7 @@ import { preguntarAsistenteAccion } from "./acciones";
  */
 export function PanelAsistente({ restantesIniciales }: { restantesIniciales: number }) {
   const [respuesta, setRespuesta] = useState<string | null>(null);
+  const [graficos, setGraficos] = useState<Grafico[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [restantes, setRestantes] = useState(restantesIniciales);
   const [pendiente, setPendiente] = useState(false);
@@ -40,13 +43,17 @@ export function PanelAsistente({ restantesIniciales }: { restantesIniciales: num
     setPendiente(true);
     setError(null);
     setRespuesta(null);
+    setGraficos([]);
     try {
       const r = await preguntarAsistenteAccion(entrada);
       if (!r.ok) setError(r.error);
       else {
         setRestantes(r.datos.restantes);
         if ("error" in r.datos) setError(r.datos.error);
-        else setRespuesta(r.datos.respuesta);
+        else {
+          setRespuesta(r.datos.respuesta);
+          setGraficos(r.datos.graficos ?? []);
+        }
       }
     } catch {
       setError("No se pudo contactar al servidor. Intenta de nuevo.");
@@ -141,6 +148,8 @@ export function PanelAsistente({ restantesIniciales }: { restantesIniciales: num
           >
             {pendiente ? "Consultando…" : respuesta}
           </div>
+
+          {!pendiente && <GraficosAsistente graficos={graficos} />}
         </CardContent>
       </Card>
     </section>
