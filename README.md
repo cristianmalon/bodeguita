@@ -35,6 +35,7 @@ Completa `.env.local` **solo con datos inventados**:
 | `PRUEBAS_DATABASE_URL`, `PRUEBAS_DATABASE_URL_LECTURA`, `PRUEBAS_DATABASE_URL_MIGRACIONES` | Base de las pruebas de integración (las borran). Supabase local o un proyecto de **pruebas**, nunca el real |
 | `AUTH_SECRET` | Secreto aleatorio de al menos 32 caracteres, para el HMAC de las sesiones. Genera uno con `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
 | `DEMO_LOGIN` | `true` muestra un aviso de entorno de demostración en el inicio de sesión |
+| `DEMO_ACCESO_SIN_CLAVE` | `true` cambia el inicio de sesión por los botones "Entrar como dueño" y "Entrar como vendedor", **sin contraseña** (entra el primer usuario de ese rol). Solo para una demo con datos inventados; apagado por defecto |
 | `NEXT_PUBLIC_APP_URL` | URL local de la app (por ejemplo `http://localhost:3000`) |
 | `E2E_DUENO_EMAIL` / `E2E_DUENO_PASSWORD` | Usuario dueño que crea `db:sembrar` y que usan las pruebas E2E |
 | `E2E_VENDEDOR_EMAIL` / `E2E_VENDEDOR_PASSWORD` | Usuario vendedor, igual que el anterior |
@@ -74,6 +75,8 @@ En `.env.local`, `DATABASE_URL_MIGRACIONES` es la cadena directa que muestra `su
 `db:sembrar` se niega a correr si `DATABASE_URL` no apunta a `localhost`, `127.0.0.1` o `::1`, también con `--si`. Crea los usuarios dueño y vendedor con las variables `E2E_*`, 5 clientes inventados (documentos con ceros iniciales) y 25 productos inventados, 6 de ellos por kg y 18 con códigos de barras de prefijo 200 (uso interno, no corresponden a productos reales). También genera ventas de los últimos 7 días con una semilla fija: dos ejecuciones el mismo día dan los mismos datos. Al final verifica que el stock cuadre con los movimientos. Con `npm run db:sembrar -- --si` no pide confirmación.
 
 ### Usuarios en un proyecto remoto
+
+`npm run db:demo` carga los mismos datos inventados en una base **vacía**, local o remota, para mostrar la app publicada. Nunca borra: si la base ya tiene productos, ventas o clientes, se niega. No crea usuarios: usa el primer dueño y el primer vendedor que existan (créalos antes con `db:crear-usuario`). Contra una base remota tarda unos 2 minutos.
 
 `npm run db:crear-usuario` crea **un** usuario (dueño o vendedor) en la base de `DATABASE_URL`, local o remota, sin borrar nada. Pide la contraseña sin mostrarla (12 caracteres o más).
 

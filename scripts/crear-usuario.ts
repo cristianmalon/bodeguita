@@ -68,21 +68,26 @@ async function main() {
   }
   console.log(`Base: ${esHostLocal(cadena) ? "local" : "REMOTA"}. Se creará un usuario; no se borra nada.`);
 
-  const nombre = await preguntar("Nombre: ");
-  const correo = await preguntar("Correo: ");
-  const rol = (await preguntar("Rol (dueno o vendedor): ")).toLowerCase();
-  if (!ROLES.includes(rol as Rol)) {
-    console.error("El rol debe ser dueno o vendedor.");
-    process.exit(1);
+  let nombre = "";
+  while (!nombre) nombre = await preguntar("Nombre: ");
+  let correo = "";
+  while (!correo) correo = await preguntar("Correo: ");
+  let rol = "";
+  for (;;) {
+    // Acepta "dueño" con eñe: el rol se guarda como "dueno".
+    rol = (await preguntar("Rol (dueno o vendedor): ")).toLowerCase().replace("ñ", "n");
+    if (ROLES.includes(rol as Rol)) break;
+    console.error("El rol debe ser dueno o vendedor. Inténtalo de nuevo.");
   }
-  const contrasena = await preguntarOculto(`Contraseña (${LARGO_MINIMO_CONTRASENA} caracteres o más): `);
-  if (contrasena.length < LARGO_MINIMO_CONTRASENA) {
-    console.error(`La contraseña debe tener al menos ${LARGO_MINIMO_CONTRASENA} caracteres.`);
-    process.exit(1);
-  }
-  if ((await preguntarOculto("Repite la contraseña: ")) !== contrasena) {
-    console.error("Las contraseñas no coinciden.");
-    process.exit(1);
+  let contrasena = "";
+  for (;;) {
+    contrasena = await preguntarOculto(`Contraseña (${LARGO_MINIMO_CONTRASENA} caracteres o más): `);
+    if (contrasena.length < LARGO_MINIMO_CONTRASENA) {
+      console.error(`La contraseña debe tener al menos ${LARGO_MINIMO_CONTRASENA} caracteres. Inténtalo de nuevo.`);
+      continue;
+    }
+    if ((await preguntarOculto("Repite la contraseña: ")) === contrasena) break;
+    console.error("Las contraseñas no coinciden. Inténtalo de nuevo.");
   }
 
   const pool = crearPool(cadena, { max: 1 });

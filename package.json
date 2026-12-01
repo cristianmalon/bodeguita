@@ -11,6 +11,7 @@
     "test:e2e": "playwright test",
     "db:sembrar": "tsx --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/sembrar.ts",
     "db:roles-locales": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/roles-locales.ts",
+    "db:demo": "tsx --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/demo.ts",
     "db:crear-usuario": "tsx --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/crear-usuario.ts",
     "test:integracion": "vitest run --config vitest.integracion.config.mts"
   },
